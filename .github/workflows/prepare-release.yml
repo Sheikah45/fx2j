@@ -33,7 +33,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Check
-        run: xvfb-run --auto-servernum ./gradlew check -Pversion="${{ github.ref_name }}"
+        run: xvfb-run --auto-servernum ./gradlew check
         env:
           JAVA_TOOL_OPTIONS: "-Dprism.verbose=true -Dprism.order=sw"
 
