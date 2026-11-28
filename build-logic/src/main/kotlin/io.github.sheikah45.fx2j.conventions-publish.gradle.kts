@@ -91,9 +91,7 @@ publishing {
             }
         }
     }
-}
 
-publishing {
     repositories {
         maven {
             url = uri("https://ossrh-staging-api.central.sonatype.com/service/local/staging/deploy/maven2/")
@@ -121,4 +119,8 @@ signing {
         sign(this)
     }
     sign(configurations.archives.get())
+}
+
+tasks.withType<PublishToMavenRepository>().configureEach {
+    dependsOn(tasks.withType<Sign>())
 }

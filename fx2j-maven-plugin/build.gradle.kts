@@ -29,7 +29,7 @@ dependencies {
     })
 }
 
-val unpackMaven by tasks.registering(Sync::class) {
+val unpackMaven = tasks.register<Sync>("unpackMaven") {
     from({ zipTree(mavenDistribution.singleFile) })
     into(layout.buildDirectory.dir("maven-distribution"))
 }
