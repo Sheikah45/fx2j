@@ -174,6 +174,40 @@ public class Fx2jPluginTest {
     }
 
     @Test
+    public void testPluginLoadsFromBuildCache() throws IOException {
+        Files.writeString(projectPath.resolve("settings.gradle"), """
+                                                                  buildCache {
+                                                                      local {
+                                                                          directory = new File(rootDir, 'build-cache')
+                                                                      }
+                                                                  }
+                                                                  """);
+
+        copyResourcesToProject("main", "/fxml/integer.fxml");
+
+        GradleRunner runner = GradleRunner.create()
+                                          .withProjectDir(projectPath.toFile())
+                                          .withArguments("compileFx2j", "--build-cache")
+                                          .withPluginClasspath()
+                                          .forwardOutput();
+
+        BuildTask firstCompile = runner.build().task(":compileFx2j");
+        assertNotNull(firstCompile);
+        assertEquals(TaskOutcome.SUCCESS, firstCompile.getOutcome());
+
+        Path generatedSources = projectPath.resolve("src/fx2j");
+        try (Stream<Path> files = Files.walk(generatedSources)) {
+            files.sorted(Comparator.reverseOrder()).map(Path::toFile).forEach(File::delete);
+        }
+
+        BuildTask secondCompile = runner.build().task(":compileFx2j");
+        assertNotNull(secondCompile);
+        assertEquals(TaskOutcome.FROM_CACHE, secondCompile.getOutcome());
+        assertTrue(Files.exists(projectPath.resolve("src/fx2j/java/fx2j/builder/fxml/IntegerBuilder.java")));
+        assertTrue(Files.exists(projectPath.resolve("src/fx2j/java/fx2j/builder/Fx2jBuilderFinder.java")));
+    }
+
+    @Test
     public void testExcludes() throws IOException {
         Files.writeString(buildGradlePath, """
                                             fx2j {
@@ -229,7 +263,7 @@ public class Fx2jPluginTest {
                                             sourceSets {
                                                 other
                                             }
-                                            
+                                           
                                             fx2j {
                                                 baseSourceSetName = "other"
                                             }

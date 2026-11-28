@@ -7,6 +7,7 @@ import org.gradle.api.artifacts.Configuration;
 import org.gradle.api.artifacts.ConfigurationContainer;
 import org.gradle.api.file.FileCollection;
 import org.gradle.api.file.ProjectLayout;
+import org.gradle.api.file.SourceDirectorySet;
 import org.gradle.api.plugins.JavaPluginExtension;
 import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.Delete;
@@ -16,6 +17,7 @@ import org.gradle.api.tasks.TaskContainer;
 import org.gradle.api.tasks.TaskProvider;
 import org.gradle.jvm.tasks.Jar;
 
+import java.io.File;
 import java.util.Map;
 import java.util.Set;
 
@@ -84,10 +86,19 @@ public class Fx2jPlugin implements Plugin<Project> {
             task.getStrict().set(extension.getStrict());
             task.getModularizeIfPossible().set(extension.getModularizeIfPossible());
 
-            task.getInputSourceSet().set(baseSourceSetProvider);
-            task.getOutputSourceSet().set(fx2jSourceSet);
-
             task.getFxmlBuilderPackage().set(extension.getBasePackage());
+
+            task.getClassPathFiles()
+                .from(baseSourceSetProvider.map(SourceSet::getCompileClasspath),
+                      baseSourceSetProvider.map(sourceSet -> sourceSet.getOutput().getClassesDirs()));
+            task.getFxmlResourceDirectory()
+                .set(layout.dir(
+                        baseSourceSetProvider.map(sourceSet -> singleSourceDirectory(sourceSet.getResources()))));
+
+            task.getSourceOutputDirectory()
+                .set(layout.dir(fx2jSourceSet.map(sourceSet -> singleSourceDirectory(sourceSet.getJava()))));
+            task.getGeneratedResourceDirectory()
+                .set(layout.dir(fx2jSourceSet.map(sourceSet -> singleSourceDirectory(sourceSet.getResources()))));
         });
 
         TaskProvider<Jar> fx2jJarTask = tasks.register(fx2jSourceSet.map(SourceSet::getJarTaskName)
@@ -113,5 +124,9 @@ public class Fx2jPlugin implements Plugin<Project> {
 
         tasks.named("build").configure(build -> build.dependsOn(fx2jJarTask));
         tasks.named("clean").configure(clean -> clean.dependsOn(cleanFx2jTask));
+    }
+
+    private static File singleSourceDirectory(SourceDirectorySet sourceDirectorySet) {
+        return sourceDirectorySet.getSourceDirectories().getSingleFile();
     }
 }
