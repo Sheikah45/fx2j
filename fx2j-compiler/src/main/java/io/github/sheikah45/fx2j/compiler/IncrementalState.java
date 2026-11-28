@@ -1,7 +1,4 @@
-package io.github.sheikah45.fx2j.gradle.plugin;
-
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+package io.github.sheikah45.fx2j.compiler;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
@@ -18,7 +15,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * What the previous execution of {@link CompileFx2jTask} produced, so the next execution only has to process the
+ * What the previous execution of {@link Fx2jIncrementalCompiler} produced, so the next execution only has to process the
  * fxml files that changed. Fxml files are identified by their path relative to the fxml resource root, using
  * {@code /} as the separator.
  *
@@ -33,7 +30,6 @@ import java.util.Set;
 record IncrementalState(String fxmlRoot, boolean modular, List<String> classpathRoots,
                         Map<String, CompiledFxml> compiled, Set<String> failed) {
 
-    private static final Logger LOGGER = LoggerFactory.getLogger(IncrementalState.class);
     private static final int FORMAT_VERSION = 2;
 
     IncrementalState {
@@ -48,7 +44,7 @@ record IncrementalState(String fxmlRoot, boolean modular, List<String> classpath
      * @return the previous state, or null if there is none or it cannot be used, in which case every fxml file has
      * to be compiled
      */
-    static IncrementalState read(Path stateFile) {
+    static IncrementalState read(Path stateFile, Fx2jLogger logger) {
         if (!Files.isRegularFile(stateFile)) {
             return null;
         }
@@ -76,7 +72,7 @@ record IncrementalState(String fxmlRoot, boolean modular, List<String> classpath
             Set<String> failed = readStrings(input);
             return new IncrementalState(fxmlRoot, modular, classpathRoots, compiled, failed);
         } catch (IOException | RuntimeException exception) {
-            LOGGER.info("Unable to read the incremental state from {}", stateFile, exception);
+            logger.info("Unable to read the incremental state from %s".formatted(stateFile), exception);
             return null;
         }
     }

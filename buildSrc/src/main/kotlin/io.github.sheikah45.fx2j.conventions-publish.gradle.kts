@@ -20,6 +20,17 @@ val buildTime: String by lazy {
     DateTimeFormatter.ofPattern("HH:mm:ss.SSSZ").format(buildTimeAndDate)
 }
 
+// The build date and time change on every build. Ignoring them keeps rebuilt jars from invalidating the up-to-date
+// checks and build cache entries of every task with the jars on its classpath, such as the tests.
+normalization {
+    runtimeClasspath {
+        metaInf {
+            ignoreAttribute("Build-Date")
+            ignoreAttribute("Build-Time")
+        }
+    }
+}
+
 tasks.withType<Jar> {
     manifest {
         attributes(
@@ -91,11 +102,22 @@ publishing {
                 password = project.properties["sonatypePassword"].toString()
             }
         }
+        // Used by the Maven plugin integration tests
+        maven {
+            name = "fx2jTest"
+            url = uri(rootProject.layout.buildDirectory.dir("fx2j-test-repo"))
+        }
     }
 }
 
 
 signing {
+    // Signatures are only required for real publications, not for the repository the tests publish to
+    setRequired({
+        gradle.taskGraph.allTasks.any { task ->
+            task is PublishToMavenRepository && task.repository.name != "fx2jTest"
+        }
+    })
     publishing.publications.configureEach {
         sign(this)
     }

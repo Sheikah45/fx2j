@@ -77,7 +77,7 @@ a runtime dependency to your application. The module provides an implementation 
 which is loaded as a ServiceProvider and used by the FX2JLoader at runtime to select a builder based on the provided url
 location.
 
-Currently, FX2J provides a gradle plugin to assist in configuration of the build process
+FX2J provides a Gradle plugin and a Maven plugin to assist in configuration of the build process
 
 #### Gradle Plugin Configuration
 
@@ -113,4 +113,74 @@ fx2j {
     forceFullCompile =
         false // Regenerate every builder whenever compileFx2j runs, instead of only the builders affected by a change
 }
+```
+
+#### Maven Plugin Configuration
+
+Like the gradle plugin, the maven plugin outputs the builders into their own separate module. Its compile goal runs in
+the process-classes phase, since it uses the compiled classes of the project to produce the builders. It generates the
+builder sources into `target/generated-sources/fx2j` and compiles them, together with the ServiceProvider file, into
+`target/fx2j-classes`. Its jar goal packages them into `target/${finalName}-fx2j.jar` and attaches that jar to the
+project
+with the `fx2j` classifier, so it is installed and deployed alongside the project's own jar.
+
+When the project is a named module, the builders get a module descriptor of their own. That module is named after the
+base package, requires the project's module and provides the builder finder. The project's module has to export the
+packages the fxml files reference. When the project is not a named module, the jar can be used on the classpath and
+declares the base package as its Automatic-Module-Name.
+
+Maven cannot add the jar to the project's own runtime classpath, as the gradle plugin does. Add it to the module path or
+classpath your application is run with, or depend on it from the projects that use your application:
+
+```xml
+
+<dependency>
+    <groupId>${project.groupId}</groupId>
+    <artifactId>${project.artifactId}</artifactId>
+    <version>${project.version}</version>
+    <classifier>fx2j</classifier>
+    <scope>runtime</scope>
+</dependency>
+```
+
+The compile goal is incremental in the same way as the gradle plugin. It records the content of the fxml files and of
+the
+classes in the project's output directories, and only regenerates the builders affected by a change. As classes are
+compared by content rather than by their API, a change to a method body regenerates the builders of the fxml files that
+use that class. Changes to dependency jars or to the plugin configuration regenerate every builder. For a modular
+project the builder module is always recompiled as a whole, while only the affected builders are regenerated.
+
+```xml
+
+<plugin>
+    <groupId>io.github.sheikah45.fx2j</groupId>
+    <artifactId>fx2j-maven-plugin</artifactId>
+    <version>${version}</version>
+    <executions>
+        <execution>
+            <goals>
+                <goal>compile</goal>
+                <goal>jar</goal>
+            </goals>
+        </execution>
+    </executions>
+    <configuration>
+        <!-- The directory that contains the fxml. Defaults to src/main/resources -->
+        <fxmlDirectory>${project.basedir}/src/main/resources</fxmlDirectory>
+        <!-- The root package for your builder files and the name of the builder module. Sub packages are derived from the directory structure relative to the fxml directory -->
+        <basePackage>fx2j.builder</basePackage>
+        <!-- Path matchers for which only matching fxml files will be included. By default all fxml files are included -->
+        <includes/>
+        <!-- Path matchers for which matching fxml files should be excluded from compilation -->
+        <excludes/>
+        <!-- Indicates if fx2j builder compilation errors should fail the build. Defaults to false so only a warning is produced -->
+        <strict>false</strict>
+        <!-- Give the builders a module descriptor when the project is a named module -->
+        <modularizeIfPossible>true</modularizeIfPossible>
+        <!-- Regenerate every builder instead of only the builders affected by a change. Also settable with -Dfx2j.forceFullCompile=true -->
+        <forceFullCompile>false</forceFullCompile>
+        <!-- Skip the generation of the builders. Also settable with -Dfx2j.skip=true -->
+        <skip>false</skip>
+    </configuration>
+</plugin>
 ```
