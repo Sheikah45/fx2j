@@ -1,11 +1,11 @@
 plugins {
-    id("io.github.sheikah45.fx2j.conventions-publish")
-    id("io.github.sheikah45.fx2j.conventions-library")
+    alias(libs.plugins.fx2j.conventions.publish)
+    alias(libs.plugins.fx2j.conventions.library)
     id("antlr")
 }
 
 dependencies {
-    antlr("org.antlr:antlr4:4.13.1")
+    antlr(libs.antlr)
 }
 
 tasks.named("generateGrammarSource", AntlrTask::class) {

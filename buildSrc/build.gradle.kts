@@ -9,6 +9,8 @@ repositories {
 }
 
 dependencies {
-    implementation("com.adarshr:gradle-test-logger-plugin:4.0.0")
-    implementation("org.openjfx:javafx-plugin:0.1.0")
+    implementation(libs.test.logger.gradle.plugin)
+    implementation(libs.javafx.gradle.plugin)
+    // Exposes the generated catalog accessors so the convention plugins can use them through LibrariesForLibs
+    implementation(files(libs.javaClass.superclass.protectionDomain.codeSource.location))
 }

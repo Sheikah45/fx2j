@@ -1,17 +1,17 @@
 plugins {
-    id("io.github.sheikah45.fx2j.conventions-publish")
-    id("io.github.sheikah45.fx2j.conventions-java")
-    id("org.gradlex.maven-plugin-development") version "1.0.3"
+    alias(libs.plugins.fx2j.conventions.publish)
+    alias(libs.plugins.fx2j.conventions.java)
+    alias(libs.plugins.maven.plugin.development)
 }
 
-val mavenVersion = "3.9.11"
+val mavenVersion = libs.versions.maven.get()
 
 dependencies {
     implementation(project(":fx2j-compiler"))
-    compileOnly("org.apache.maven:maven-plugin-api:$mavenVersion")
-    compileOnly("org.apache.maven:maven-core:$mavenVersion")
-    compileOnly("org.apache.maven.plugin-tools:maven-plugin-annotations:3.15.1")
-    compileOnly("javax.inject:javax.inject:1")
+    compileOnly(libs.maven.plugin.api)
+    compileOnly(libs.maven.core)
+    compileOnly(libs.maven.plugin.annotations)
+    compileOnly(libs.javax.inject)
 }
 
 mavenPlugin {
@@ -23,7 +23,10 @@ mavenPlugin {
 val mavenDistribution: Configuration by configurations.creating
 
 dependencies {
-    mavenDistribution("org.apache.maven:apache-maven:$mavenVersion:bin@zip")
+    mavenDistribution(variantOf(libs.maven.distribution) {
+        classifier("bin")
+        artifactType("zip")
+    })
 }
 
 val unpackMaven by tasks.registering(Sync::class) {

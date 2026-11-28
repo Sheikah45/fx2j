@@ -1,7 +1,7 @@
 plugins {
     `java-library`
-    id("io.github.sheikah45.fx2j.conventions-publish")
-    id("io.github.sheikah45.fx2j.conventions-javafx")
+    alias(libs.plugins.fx2j.conventions.publish)
+    alias(libs.plugins.fx2j.conventions.javafx)
 }
 
 dependencies {
