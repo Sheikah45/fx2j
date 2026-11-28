@@ -602,6 +602,52 @@ public class Fx2jPluginTest {
         assertFinderReferences("fxml.FooBuilder", "fxml.BarBuilder");
     }
 
+    @Test
+    public void testForceFullCompileRecompilesAllFiles() throws IOException {
+        Files.writeString(buildGradlePath, """
+                                            fx2j {
+                                                forceFullCompile = true
+                                            }
+                                           """, StandardOpenOption.APPEND);
+        copyResourcesToProject("main", "/fxml/integer.fxml", "/fxml/double.fxml");
+
+        assertEquals(TaskOutcome.SUCCESS, compileFx2j().getOutcome());
+        replaceInProjectResource("main", "fxml/integer.fxml", "fx:value=\"0\"", "fx:value=\"1\"");
+
+        BuildResult result = compileFx2jRunner("--info").build();
+        assertEquals(TaskOutcome.SUCCESS, Objects.requireNonNull(result.task(":compileFx2j")).getOutcome());
+        assertTrue(result.getOutput().contains("A full compilation is forced, compiling all fxml files"));
+        assertTrue(result.getOutput().contains("Compiling all 2 fxml files"));
+        assertTrue(Files.readString(projectPath.resolve("src/fx2j/java/fx2j/builder/fxml/IntegerBuilder.java"))
+                        .contains("int0 = 1;"));
+    }
+
+    @Test
+    public void testForcingFullCompileDoesNotRerunTheTask() throws IOException {
+        copyResourcesToProject("main", "/fxml/integer.fxml");
+
+        assertEquals(TaskOutcome.SUCCESS, compileFx2j().getOutcome());
+        Files.writeString(buildGradlePath, """
+                                            fx2j {
+                                                forceFullCompile = true
+                                            }
+                                           """, StandardOpenOption.APPEND);
+
+        assertEquals(TaskOutcome.UP_TO_DATE, compileFx2j().getOutcome());
+    }
+
+    @Test
+    public void testRerunRecompilesAllFiles() throws IOException {
+        copyResourcesToProject("main", "/fxml/integer.fxml", "/fxml/double.fxml");
+
+        assertEquals(TaskOutcome.SUCCESS, compileFx2j().getOutcome());
+
+        BuildResult result = compileFx2jRunner("--rerun", "--info").build();
+        assertEquals(TaskOutcome.SUCCESS, Objects.requireNonNull(result.task(":compileFx2j")).getOutcome());
+        assertTrue(result.getOutput().contains("Compiling all 2 fxml files"));
+        assertFinderReferences("fxml.IntegerBuilder", "fxml.DoubleBuilder");
+    }
+
     private void writeFooAndBarProject(String fooClassBody) throws IOException {
         writeProjectFile("src/main/java/com/example/Foo.java", "package com.example;\n" + fooClassBody);
         writeProjectFile("src/main/java/com/example/Bar.java", "package com.example; public class Bar {}");

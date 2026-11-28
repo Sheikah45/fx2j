@@ -79,6 +79,7 @@ public abstract class CompileFx2jTask extends DefaultTask {
     public CompileFx2jTask() {
         getFxmlFiles().from(fxmlFileTree(true));
         getIncludableFxmlFiles().from(fxmlFileTree(false));
+        getForceFullCompile().convention(false);
     }
 
     /**
@@ -118,6 +119,75 @@ public abstract class CompileFx2jTask extends DefaultTask {
     @Internal
     public abstract DirectoryProperty getFxmlResourceDirectory();
 
+    /**
+     * Whether every fxml file is recompiled whenever the task runs, instead of only the fxml files affected by a
+     * change. It does not change what is generated, so it is not an input and changing it does not make the task run.
+     * Use {@code --rerun} to recompile everything once.
+     */
+    @Internal
+    public abstract Property<Boolean> getForceFullCompile();
+
+    private static Path toRealPath(Path path) {
+        Path absolutePath = path.toAbsolutePath().normalize();
+        try {
+            return Files.exists(absolutePath) ? absolutePath.toRealPath() : absolutePath;
+        } catch (IOException exception) {
+            return absolutePath;
+        }
+    }
+
+    /**
+     * Records what the previous execution produced so the next execution can be incremental. Gradle deletes it when
+     * the outputs are loaded from the build cache, in which case the next execution compiles every fxml file.
+     */
+    @LocalState
+    public abstract RegularFileProperty getIncrementalStateFile();
+
+    /**
+     * Classpath used to resolve the types referenced from the fxml files. Changes to classes in directories only
+     * reprocess the fxml files that depend on them, any other change reprocesses every fxml file.
+     */
+    @CompileClasspath
+    @Incremental
+    public abstract ConfigurableFileCollection getClassPathFiles();
+
+    private static IncrementalState readPreviousState(InputChanges inputChanges, Path stateFile, Path fxmlRoot,
+                                                      List<String> classpathRootPaths) {
+        if (!inputChanges.isIncremental()) {
+            return null;
+        }
+
+        IncrementalState previousState = IncrementalState.read(stateFile);
+        if (previousState == null) {
+            LOGGER.info("No usable incremental state found, compiling all fxml files");
+            return null;
+        }
+
+        if (!previousState.fxmlRoot().equals(fxmlRoot.toString())) {
+            LOGGER.info("The fxml resource directory changed, compiling all fxml files");
+            return null;
+        }
+
+        if (!previousState.classpathRoots().equals(classpathRootPaths)) {
+            LOGGER.info("The classpath entries changed, compiling all fxml files");
+            return null;
+        }
+
+        return previousState;
+    }
+
+    @OutputDirectory
+    public abstract DirectoryProperty getSourceOutputDirectory();
+
+    @Input
+    public abstract Property<String> getFxmlBuilderPackage();
+
+    @Input
+    public abstract Property<Boolean> getStrict();
+
+    @Input
+    public abstract Property<Boolean> getModularizeIfPossible();
+
     @TaskAction
     public void compileFxml(InputChanges inputChanges) throws IOException {
         Path sourcePath = getSourceOutputDirectory().get().getAsFile().toPath();
@@ -131,7 +201,13 @@ public abstract class CompileFx2jTask extends DefaultTask {
         List<File> classpathRoots = List.copyOf(getClassPathFiles().getFiles());
         List<String> classpathRootPaths = classpathRoots.stream().map(File::getAbsolutePath).toList();
 
-        IncrementalState previousState = readPreviousState(inputChanges, stateFile, fxmlRoot, classpathRootPaths);
+        boolean forceFullCompile = getForceFullCompile().get();
+        if (forceFullCompile) {
+            LOGGER.info("A full compilation is forced, compiling all fxml files");
+        }
+        IncrementalState previousState = forceFullCompile ?
+                                         null :
+                                         readPreviousState(inputChanges, stateFile, fxmlRoot, classpathRootPaths);
 
         Map<String, File> fxmlFiles = new LinkedHashMap<>();
         for (File file : getFxmlFiles().getFiles()) {
@@ -271,67 +347,6 @@ public abstract class CompileFx2jTask extends DefaultTask {
 
         new IncrementalState(fxmlRoot.toString(), modular, classpathRootPaths, compiled, failed).write(stateFile);
     }
-
-    private static Path toRealPath(Path path) {
-        Path absolutePath = path.toAbsolutePath().normalize();
-        try {
-            return Files.exists(absolutePath) ? absolutePath.toRealPath() : absolutePath;
-        } catch (IOException exception) {
-            return absolutePath;
-        }
-    }
-
-    /**
-     * Records what the previous execution produced so the next execution can be incremental. Gradle deletes it when
-     * the outputs are loaded from the build cache, in which case the next execution compiles every fxml file.
-     */
-    @LocalState
-    public abstract RegularFileProperty getIncrementalStateFile();
-
-    /**
-     * Classpath used to resolve the types referenced from the fxml files. Changes to classes in directories only
-     * reprocess the fxml files that depend on them, any other change reprocesses every fxml file.
-     */
-    @CompileClasspath
-    @Incremental
-    public abstract ConfigurableFileCollection getClassPathFiles();
-
-    private static IncrementalState readPreviousState(InputChanges inputChanges, Path stateFile, Path fxmlRoot,
-                                                      List<String> classpathRootPaths) {
-        if (!inputChanges.isIncremental()) {
-            return null;
-        }
-
-        IncrementalState previousState = IncrementalState.read(stateFile);
-        if (previousState == null) {
-            LOGGER.info("No usable incremental state found, compiling all fxml files");
-            return null;
-        }
-
-        if (!previousState.fxmlRoot().equals(fxmlRoot.toString())) {
-            LOGGER.info("The fxml resource directory changed, compiling all fxml files");
-            return null;
-        }
-
-        if (!previousState.classpathRoots().equals(classpathRootPaths)) {
-            LOGGER.info("The classpath entries changed, compiling all fxml files");
-            return null;
-        }
-
-        return previousState;
-    }
-
-    @OutputDirectory
-    public abstract DirectoryProperty getSourceOutputDirectory();
-
-    @Input
-    public abstract Property<String> getFxmlBuilderPackage();
-
-    @Input
-    public abstract Property<Boolean> getStrict();
-
-    @Input
-    public abstract Property<Boolean> getModularizeIfPossible();
 
     @Input
     public abstract SetProperty<String> getIncludes();
