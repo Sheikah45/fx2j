@@ -12,8 +12,8 @@ import com.squareup.javapoet.WildcardTypeName;
 import io.github.sheikah45.fx2j.api.Fx2jBuilder;
 import io.github.sheikah45.fx2j.parser.FxmlComponents;
 import io.github.sheikah45.fx2j.parser.FxmlParser;
-import io.github.sheikah45.fx2j.parser.element.FxmlProcessingInstruction;
 import io.github.sheikah45.fx2j.parser.attribute.ControllerAttribute;
+import io.github.sheikah45.fx2j.parser.element.FxmlProcessingInstruction;
 import io.github.sheikah45.fx2j.processor.internal.ObjectNodeProcessor;
 import io.github.sheikah45.fx2j.processor.internal.model.ObjectNodeCode;
 import io.github.sheikah45.fx2j.processor.internal.resolve.MethodResolver;
@@ -22,6 +22,12 @@ import io.github.sheikah45.fx2j.processor.internal.resolve.TypeResolver;
 import io.github.sheikah45.fx2j.processor.internal.utils.CodeBlockConverter;
 import io.github.sheikah45.fx2j.processor.internal.utils.JavaFileUtils;
 import io.github.sheikah45.fx2j.processor.internal.utils.StringUtils;
+import io.github.sheikah45.javascribe.builder.code.ExpressionBuilder;
+import io.github.sheikah45.javascribe.model.code.Assignment;
+import io.github.sheikah45.javascribe.model.code.BinaryOperation;
+import io.github.sheikah45.javascribe.model.code.TypeValue;
+import io.github.sheikah45.javascribe.model.code.TypeWildcard;
+import io.github.sheikah45.javascribe.model.source.JavaSource;
 
 import javax.lang.model.element.Modifier;
 import javax.tools.JavaFileObject;
@@ -106,6 +112,52 @@ public class FxmlProcessor {
         relativeFilePath = absoluteResourceRootPath.relativize(absoluteFilePath);
         String relativePackage = StringUtils.fxmlFileToPackageName(relativeFilePath);
         String packageName = rootPackage.isBlank() ? relativePackage : "%s.%s".formatted(rootPackage, relativePackage);
+        String className = StringUtils.fxmlFileToBuilderClass(relativeFilePath);
+        JavaSource javaSource = JavaSource.build(packageName, builder -> {
+            builder.withClass(className, classBuilder -> {
+                TypeValue.Parameterized controllerFactoryType = TypeValue.of(
+                        (TypeValue.Name) TypeValue.of(Function.class),
+                        TypeValue.of((TypeValue.Name) TypeValue.of(Class.class), TypeWildcard.ofUnbound()),
+                        TypeValue.of(Object.class));
+                classBuilder.public_()
+                            .implements_(Fx2jBuilder.class, controllerClass, rootClass)
+                            .withField(fieldBuilder -> fieldBuilder.private_()
+                                                                   .named(CONTROLLER_NAME)
+                                                                   .type(controllerClass))
+                            .withField(fieldBuilder -> fieldBuilder.private_().named("root").type(rootClass))
+                            .withMethod("build", methodBuilder -> {
+                                methodBuilder.public_()
+                                             .parameter(BUILDER_PROVIDED_CONTROLLER_NAME, controllerClass)
+                                             .parameter(BUILDER_PROVIDED_ROOT_NAME, rootClass)
+                                             .parameter("resources", ResourceBundle.class)
+                                             .parameter("controllerFactory", controllerFactoryType)
+                                             .annotate(Override.class);
+                            })
+                            .withMethod("setController", methodBuilder -> {
+                                methodBuilder.private_()
+                                             .parameter(BUILDER_PROVIDED_CONTROLLER_NAME, controllerClass)
+                                             .parameter("controllerFactory", controllerFactoryType)
+                                             .withCode(codeBuilder -> {
+                                                 codeBuilder.if_(ifBuilder -> {
+                                                     ifBuilder.condition(conditionBuilder -> {
+                                                         conditionBuilder.predicate(
+                                                                                 predicateBuilder -> predicateBuilder.binaryOperator(
+                                                                                         BinaryOperation.Operation.NOT_EQUALS,
+                                                                                         binaryOperationBuilder -> binaryOperationBuilder.left(
+                                                                                                                                                 leftBuilder -> leftBuilder.variable(
+                                                                                                                                                         BUILDER_PROVIDED_CONTROLLER_NAME))
+                                                                                                                                         .right(ExpressionBuilder::null_)))
+                                                                         .body(bodyBuilder -> {
+                                                                             bodyBuilder.assignment(
+                                                                                     Assignment.Operation.DIRECT,
+                                                                                     assignmentBuilder -> assignmentBuilder.receiver())
+                                                                         });
+                                                     });
+                                                 });
+                                             });
+                            });
+            });
+        });
         javaFile = JavaFile.builder(packageName, generateTypeSpec()).build();
         canonicalClassName = JavaFileUtils.getCanonicalClassName(javaFile);
     }
