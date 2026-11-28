@@ -1,8 +1,10 @@
 package io.github.sheikah45.fx2j.gradle.plugin;
 
+import io.github.sheikah45.fx2j.gradle.plugin.IncrementalState.CompiledFxml;
 import io.github.sheikah45.fx2j.gradle.plugin.exception.ClassNameCollisionException;
 import io.github.sheikah45.fx2j.gradle.plugin.exception.CompilationException;
 import io.github.sheikah45.fx2j.processor.Fx2jProcessor;
+import io.github.sheikah45.fx2j.processor.FxmlBuilderInfo;
 import io.github.sheikah45.fx2j.processor.FxmlProcessor;
 import io.github.sheikah45.fx2j.processor.ProcessorException;
 import org.gradle.api.DefaultTask;
@@ -10,18 +12,27 @@ import org.gradle.api.file.ConfigurableFileCollection;
 import org.gradle.api.file.DirectoryProperty;
 import org.gradle.api.file.FileTree;
 import org.gradle.api.file.FileTreeElement;
+import org.gradle.api.file.FileType;
+import org.gradle.api.file.RegularFileProperty;
 import org.gradle.api.provider.Property;
+import org.gradle.api.provider.Provider;
 import org.gradle.api.provider.SetProperty;
 import org.gradle.api.tasks.CacheableTask;
 import org.gradle.api.tasks.CompileClasspath;
+import org.gradle.api.tasks.IgnoreEmptyDirectories;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputFiles;
 import org.gradle.api.tasks.Internal;
+import org.gradle.api.tasks.LocalState;
 import org.gradle.api.tasks.OutputDirectory;
 import org.gradle.api.tasks.PathSensitive;
 import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.SkipWhenEmpty;
 import org.gradle.api.tasks.TaskAction;
+import org.gradle.work.ChangeType;
+import org.gradle.work.FileChange;
+import org.gradle.work.Incremental;
+import org.gradle.work.InputChanges;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -42,88 +53,147 @@ import java.nio.file.PathMatcher;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+/**
+ * Generates a builder class for every fxml file, plus the Fx2jBuilderFinder, ServiceProvider file and module-info
+ * that tie them together.
+ * <p>
+ * The task is incremental. When only fxml files changed, it reprocesses the changed files and the files that include
+ * them through fx:include, and regenerates the shared files from what it recorded about the unchanged builders. Any
+ * other change (classpath, settings or output) recompiles every fxml file.
+ */
 @CacheableTask
 public abstract class CompileFx2jTask extends DefaultTask {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(CompileFx2jTask.class);
 
+    public CompileFx2jTask() {
+        getFxmlFiles().from(fxmlFileTree(true));
+        getIncludableFxmlFiles().from(fxmlFileTree(false));
+    }
+
+    /**
+     * The fxml files to generate builders for: the fxml files in {@link #getFxmlResourceDirectory()} selected by
+     * {@link #getIncludes()} and {@link #getExcludes()}. {@link SkipWhenEmpty} also makes the property incremental.
+     */
+    @InputFiles
+    @SkipWhenEmpty
+    @IgnoreEmptyDirectories
+    @PathSensitive(PathSensitivity.RELATIVE)
+    public abstract ConfigurableFileCollection getFxmlFiles();
+
+    private Provider<FileTree> fxmlFileTree(boolean compiled) {
+        Provider<FxmlFileFilter> filter = getIncludes().zip(getExcludes(), FxmlFileFilter::of);
+        return getFxmlResourceDirectory().zip(filter, (directory, fileFilter) -> directory.getAsFileTree().matching(
+                patterns -> patterns.include(
+                        element -> element.isDirectory() || fileFilter.matches(element, compiled))));
+    }
+
+    /**
+     * The fxml files that builders are not generated for. They are still inputs, because the compiled fxml files can
+     * read them through fx:include.
+     */
+    @InputFiles
+    @Incremental
+    @IgnoreEmptyDirectories
+    @PathSensitive(PathSensitivity.RELATIVE)
+    public abstract ConfigurableFileCollection getIncludableFxmlFiles();
+
+    @Input
+    public abstract SetProperty<String> getExcludes();
+
+    /**
+     * Root directory the fxml files are located in. Paths relative to this directory determine the generated
+     * builder class names.
+     */
+    @Internal
+    public abstract DirectoryProperty getFxmlResourceDirectory();
+
     @TaskAction
-    public void compileFxml() throws IOException {
-        Set<File> classpathFiles = getClassPathFiles().getFiles();
-
-        URL[] classpath = classpathFiles.stream().map(File::toURI).map(uri -> {
-            try {
-                return uri.toURL();
-            } catch (MalformedURLException e) {
-                throw new RuntimeException(e);
-            }
-        }).toArray(URL[]::new);
-
+    public void compileFxml(InputChanges inputChanges) throws IOException {
         Path sourcePath = getSourceOutputDirectory().get().getAsFile().toPath();
         Files.createDirectories(sourcePath);
         Path resourceDirectory = getGeneratedResourceDirectory().get().getAsFile().toPath();
         Files.createDirectories(resourceDirectory);
+        Path fxmlResourceDirectory = getFxmlResourceDirectory().get().getAsFile().toPath();
+        Path fxmlRoot = toRealPath(fxmlResourceDirectory);
+        Path stateFile = getIncrementalStateFile().get().getAsFile().toPath();
 
-        try (Stream<Path> sourceFiles = Files.walk(sourcePath);
-             Stream<Path> resourceFiles = Files.walk(resourceDirectory)) {
-            sourceFiles.sorted(Comparator.reverseOrder()).map(Path::toFile).forEach(File::delete);
+        IncrementalState previousState = readPreviousState(inputChanges, stateFile, fxmlRoot);
+        // Deleting the state before touching the outputs means a failed execution leads to a full recompilation
+        Files.deleteIfExists(stateFile);
 
-            resourceFiles.sorted(Comparator.reverseOrder()).map(Path::toFile).forEach(File::delete);
+        Map<String, File> fxmlFiles = new LinkedHashMap<>();
+        for (File file : getFxmlFiles().getFiles()) {
+            fxmlFiles.put(toKey(fxmlRoot, file.toPath()), file);
         }
 
+        Set<String> keysToProcess = previousState == null ?
+                                    fxmlFiles.keySet() :
+                                    findKeysToProcess(inputChanges, previousState, fxmlRoot, fxmlFiles.keySet());
+
+        boolean strict = getStrict().get();
+        String rootPackage = getFxmlBuilderPackage().get();
+        boolean modular = previousState == null ? getModularizeIfPossible().get() : previousState.modular();
+        Map<String, CompiledFxml> compiled = new LinkedHashMap<>();
+        Set<String> failed = new LinkedHashSet<>();
         List<FxmlProcessor> processors = new ArrayList<>();
 
-        String rootPackage = getFxmlBuilderPackage().get();
-
-        boolean modularizeIfPossible = getModularizeIfPossible().get();
-        try (URLClassLoader urlClassLoader = new URLClassLoader(classpath, getClass().getClassLoader())) {
-
-            ClassLoader loader = urlClassLoader;
-            Boolean strict = getStrict().get();
-            if (modularizeIfPossible) {
-                try {
-                    ModuleLayer boot = ModuleLayer.boot();
-                    Configuration parent = boot.configuration();
-                    ModuleFinder finder = ModuleFinder.of(
-                            classpathFiles.stream().map(File::toPath).toArray(Path[]::new));
-                    Set<String> modules = finder.findAll()
-                                                .stream()
-                                                .map(ModuleReference::descriptor)
-                                                .map(ModuleDescriptor::name)
-                                                .collect(Collectors.toSet());
-                    Configuration cf = parent.resolveAndBind(finder, ModuleFinder.of(), modules);
-                    loader = boot.defineModulesWithOneLoader(cf, urlClassLoader)
-                                 .findLoader(modules.stream().findFirst().orElseThrow());
-                } catch (Exception exception) {
-                    if (strict) {
-                        throw new CompilationException("Unable to create modular class loader", exception);
-                    }
-
-                    LOGGER.warn("Unable to create modular class loader");
-                    LOGGER.info("", exception);
-                    modularizeIfPossible = false;
+        CompilationClassLoader classLoader = null;
+        try {
+            if (!keysToProcess.isEmpty()) {
+                classLoader = CompilationClassLoader.create(getClassPathFiles().getFiles(),
+                                                            getModularizeIfPossible().get(), strict);
+                modular = classLoader.modular();
+                if (previousState != null && previousState.modular() != modular) {
+                    // The required modules recorded for the unchanged builders depend on the class loader
+                    LOGGER.info("Modularization changed since the previous execution, compiling all fxml files");
+                    previousState = null;
+                    keysToProcess = fxmlFiles.keySet();
                 }
             }
 
-            int failed = 0;
-            int numFxmlFiles = 0;
-            for (File file : getFxmlFiles().getFiles()) {
-                try {
-                    numFxmlFiles++;
+            if (previousState == null) {
+                LOGGER.info("Compiling all {} fxml files", fxmlFiles.size());
+                deleteContents(sourcePath);
+                deleteContents(resourceDirectory);
+            } else {
+                LOGGER.info("Compiling {} out of {} fxml files incrementally", keysToProcess.size(),
+                            fxmlFiles.size());
+                compiled.putAll(previousState.compiled());
+                for (Map.Entry<String, CompiledFxml> entry : previousState.compiled().entrySet()) {
+                    String key = entry.getKey();
+                    if (!fxmlFiles.containsKey(key) || keysToProcess.contains(key)) {
+                        compiled.remove(key);
+                        Files.deleteIfExists(generatedSourceFile(sourcePath, entry.getValue().canonicalClassName()));
+                    }
+                }
+            }
 
-                    processors.add(new FxmlProcessor(file.toPath(),
-                                                     getFxmlResourceDirectory().get().getAsFile().toPath(), rootPackage,
-                                                     loader
-                    ));
+            for (String key : keysToProcess) {
+                File file = fxmlFiles.get(key);
+                try {
+                    FxmlProcessor processor = new FxmlProcessor(file.toPath(), fxmlResourceDirectory, rootPackage,
+                                                                classLoader.loader());
+                    processors.add(processor);
+                    Set<String> includes = processor.getIncludedFiles()
+                                                    .stream()
+                                                    .map(includedFile -> toKey(fxmlRoot, includedFile))
+                                                    .collect(Collectors.toSet());
+                    compiled.put(key, new CompiledFxml(processor.getCanonicalClassName(),
+                                                       processor.getRequiredModules(), includes));
 
                     LOGGER.debug("Compiled {}", file);
                 } catch (Exception exception) {
-                    failed++;
+                    failed.add(key);
                     LOGGER.warn("Failed to compile `%s` due to %s".formatted(file, exception.getMessage()));
                     if (exception instanceof ProcessorException processorException) {
                         LOGGER.info("Failed node: \n {}", processorException.getNode());
@@ -133,37 +203,77 @@ public abstract class CompileFx2jTask extends DefaultTask {
                     }
                 }
             }
-            LOGGER.info("{} out of {} files compiled", numFxmlFiles - failed, numFxmlFiles);
-
-            if (Boolean.TRUE.equals(strict) && failed != 0) {
-                throw new CompilationException(
-                        "Some files failed to be compiled and the strict option is selected. See the log output for more details");
+        } finally {
+            if (classLoader != null) {
+                classLoader.close();
             }
+        }
 
-            List<String> classNameCollisions = processors.stream()
-                                                         .collect(Collectors.groupingBy(
-                                                                 FxmlProcessor::getCanonicalClassName))
-                                                         .values()
+        LOGGER.info("{} out of {} files compiled", keysToProcess.size() - failed.size(), keysToProcess.size());
+
+        if (strict && !failed.isEmpty()) {
+            throw new CompilationException(
+                    "Some files failed to be compiled and the strict option is selected. See the log output for more details");
+        }
+
+        checkClassNameCollisions(compiled);
+
+        for (FxmlProcessor processor : processors) {
+            processor.writeTo(sourcePath);
+        }
+
+        if (compiled.isEmpty()) {
+            deleteContents(sourcePath);
+            deleteContents(resourceDirectory);
+        } else {
+            List<FxmlBuilderInfo> builderInfos = compiled.entrySet()
                                                          .stream()
-                                                         .filter(groupedResults -> groupedResults.size() > 1)
-                                                         .flatMap(Collection::stream)
-                                                         .map(processor -> "File: %s ClassName: %s".formatted(
-                                                                 processor.getRelativeFilePath(),
-                                                                 processor.getCanonicalClassName()))
+                                                         .map(entry -> new FxmlBuilderInfo(Path.of(entry.getKey()),
+                                                                                           entry.getValue()
+                                                                                                .canonicalClassName(),
+                                                                                           entry.getValue()
+                                                                                                .requiredModules()))
                                                          .toList();
-
-            if (!classNameCollisions.isEmpty()) {
-                throw new ClassNameCollisionException(
-                        "Following files resolve to the same class: %s".formatted(classNameCollisions));
-            }
+            Files.deleteIfExists(sourcePath.resolve("module-info.java"));
+            new Fx2jProcessor(rootPackage, builderInfos, modular).writeSourceFiles(sourcePath, resourceDirectory);
         }
 
-        if (processors.isEmpty()) {
-            return;
+        new IncrementalState(fxmlRoot.toString(), modular, compiled, failed).write(stateFile);
+    }
+
+    private static Path toRealPath(Path path) {
+        Path absolutePath = path.toAbsolutePath().normalize();
+        try {
+            return Files.exists(absolutePath) ? absolutePath.toRealPath() : absolutePath;
+        } catch (IOException exception) {
+            return absolutePath;
+        }
+    }
+
+    /**
+     * Records what the previous execution produced so the next execution can be incremental. Gradle deletes it when
+     * the outputs are loaded from the build cache, in which case the next execution compiles every fxml file.
+     */
+    @LocalState
+    public abstract RegularFileProperty getIncrementalStateFile();
+
+    private static IncrementalState readPreviousState(InputChanges inputChanges, Path stateFile, Path fxmlRoot) {
+        if (!inputChanges.isIncremental()) {
+            return null;
         }
 
-        Fx2jProcessor fx2jProcessor = new Fx2jProcessor(processors, modularizeIfPossible);
-        fx2jProcessor.writeSourceFiles(sourcePath, resourceDirectory);
+        IncrementalState previousState = IncrementalState.read(stateFile);
+        if (previousState == null) {
+            LOGGER.info("No usable incremental state found, compiling all fxml files");
+            return null;
+        }
+
+        if (!previousState.fxmlRoot().equals(fxmlRoot.toString())) {
+            LOGGER.info("The fxml resource directory changed, compiling all fxml files");
+            return null;
+        }
+
+        return previousState;
     }
 
     /**
@@ -187,45 +297,161 @@ public abstract class CompileFx2jTask extends DefaultTask {
     @Input
     public abstract SetProperty<String> getIncludes();
 
+    /**
+     * Identifies an fxml file by its path relative to the fxml resource root. Real paths are used so a file is
+     * identified the same way whether Gradle reports it or an fx:include in another file refers to it.
+     */
+    private static String toKey(Path fxmlRoot, Path file) {
+        return fxmlRoot.relativize(toRealPath(file)).toString().replace(File.separatorChar, '/');
+    }
+
     @OutputDirectory
     public abstract DirectoryProperty getGeneratedResourceDirectory();
 
-    @InputFiles
-    @SkipWhenEmpty
-    @PathSensitive(PathSensitivity.RELATIVE)
-    public FileTree getFxmlFiles() {
-        Set<PathMatcher> includes = convertToGlobPathMatchers(getIncludes().get());
-        Set<PathMatcher> excludes = convertToGlobPathMatchers(getExcludes().get());
-        return getFxmlResourceDirectory().getAsFileTree().matching(patterns -> {
-            patterns.include(element -> element.isDirectory() || isIncludedFxmlFile(element, includes));
-            patterns.exclude(element -> !element.isDirectory() && matchesAny(element, excludes));
-        });
+    private Set<String> findKeysToProcess(InputChanges inputChanges, IncrementalState previousState, Path fxmlRoot,
+                                          Set<String> fxmlKeys) {
+        Set<String> changedKeys = new HashSet<>();
+        Stream.concat(fileChanges(inputChanges, getFxmlFiles()), fileChanges(inputChanges, getIncludableFxmlFiles()))
+              .filter(change -> change.getFileType() == FileType.FILE ||
+                                change.getChangeType() == ChangeType.REMOVED)
+              .map(change -> toKey(fxmlRoot, change.getFile().toPath()))
+              .forEach(changedKeys::add);
+
+        Set<String> keysToProcess = new LinkedHashSet<>();
+        for (String key : fxmlKeys) {
+            CompiledFxml previouslyCompiled = previousState.compiled().get(key);
+            // Files without a previous result are new, or failed and have no recorded includes, so they are retried
+            if (previouslyCompiled == null || changedKeys.contains(key) ||
+                previouslyCompiled.includes().stream().anyMatch(changedKeys::contains)) {
+                keysToProcess.add(key);
+            }
+        }
+        return keysToProcess;
     }
 
-    private static Set<PathMatcher> convertToGlobPathMatchers(Set<String> patterns) {
-        FileSystem fileSystem = FileSystems.getDefault();
-        return patterns.stream()
-                       .map(pattern -> "glob:" + pattern)
-                       .map(fileSystem::getPathMatcher)
-                       .collect(Collectors.toSet());
+    private static void deleteContents(Path directory) throws IOException {
+        try (Stream<Path> files = Files.walk(directory)) {
+            files.sorted(Comparator.reverseOrder())
+                 .filter(file -> !file.equals(directory))
+                 .map(Path::toFile)
+                 .forEach(File::delete);
+        }
     }
 
-    @Input
-    public abstract SetProperty<String> getExcludes();
-
-    /**
-     * Root directory the fxml files are located in. Paths relative to this directory determine the generated
-     * builder class names.
-     */
-    @Internal
-    public abstract DirectoryProperty getFxmlResourceDirectory();
-
-    private static boolean isIncludedFxmlFile(FileTreeElement element, Set<PathMatcher> includes) {
-        return element.getName().endsWith(".fxml") && (includes.isEmpty() || matchesAny(element, includes));
+    private static Path generatedSourceFile(Path sourcePath, String canonicalClassName) {
+        return sourcePath.resolve(canonicalClassName.replace('.', File.separatorChar) + ".java");
     }
 
-    private static boolean matchesAny(FileTreeElement element, Set<PathMatcher> matchers) {
-        Path relativePath = Path.of(element.getRelativePath().getPathString());
-        return matchers.stream().anyMatch(matcher -> matcher.matches(relativePath));
+    private static void checkClassNameCollisions(Map<String, CompiledFxml> compiled) {
+        List<String> classNameCollisions = compiled.entrySet()
+                                                   .stream()
+                                                   .collect(Collectors.groupingBy(
+                                                           entry -> entry.getValue().canonicalClassName(),
+                                                           LinkedHashMap::new, Collectors.toList()))
+                                                   .values()
+                                                   .stream()
+                                                   .filter(groupedResults -> groupedResults.size() > 1)
+                                                   .flatMap(Collection::stream)
+                                                   .map(entry -> "File: %s ClassName: %s".formatted(
+                                                           entry.getKey(), entry.getValue().canonicalClassName()))
+                                                   .toList();
+
+        if (!classNameCollisions.isEmpty()) {
+            throw new ClassNameCollisionException(
+                    "Following files resolve to the same class: %s".formatted(classNameCollisions));
+        }
+    }
+
+    private static Stream<FileChange> fileChanges(InputChanges inputChanges, ConfigurableFileCollection files) {
+        List<FileChange> changes = new ArrayList<>();
+        inputChanges.getFileChanges(files).forEach(changes::add);
+        return changes.stream();
+    }
+
+    private record FxmlFileFilter(Set<PathMatcher> includes, Set<PathMatcher> excludes) {
+
+        static FxmlFileFilter of(Set<String> includes, Set<String> excludes) {
+            return new FxmlFileFilter(convertToGlobPathMatchers(includes), convertToGlobPathMatchers(excludes));
+        }
+
+        private static Set<PathMatcher> convertToGlobPathMatchers(Set<String> patterns) {
+            FileSystem fileSystem = FileSystems.getDefault();
+            return patterns.stream()
+                           .map(pattern -> "glob:" + pattern)
+                           .map(fileSystem::getPathMatcher)
+                           .collect(Collectors.toSet());
+        }
+
+        /**
+         * @param compiled whether to match the fxml files builders are generated for, or the other fxml files
+         */
+        boolean matches(FileTreeElement element, boolean compiled) {
+            return element.getName().endsWith(".fxml") && isCompiled(element) == compiled;
+        }
+
+        private boolean isCompiled(FileTreeElement element) {
+            return (includes.isEmpty() || matchesAny(element, includes)) && !matchesAny(element, excludes);
+        }
+
+        private static boolean matchesAny(FileTreeElement element, Set<PathMatcher> matchers) {
+            Path relativePath = Path.of(element.getRelativePath().getPathString());
+            return matchers.stream().anyMatch(matcher -> matcher.matches(relativePath));
+        }
+    }
+
+    private record CompilationClassLoader(URLClassLoader urlClassLoader, ClassLoader loader, boolean modular)
+            implements AutoCloseable {
+
+        static CompilationClassLoader create(Set<File> classpathFiles, boolean modularizeIfPossible, boolean strict) {
+            URL[] classpath = classpathFiles.stream().map(File::toURI).map(uri -> {
+                try {
+                    return uri.toURL();
+                } catch (MalformedURLException e) {
+                    throw new RuntimeException(e);
+                }
+            }).toArray(URL[]::new);
+
+            URLClassLoader urlClassLoader = new URLClassLoader(classpath, CompileFx2jTask.class.getClassLoader());
+            if (!modularizeIfPossible) {
+                return new CompilationClassLoader(urlClassLoader, urlClassLoader, false);
+            }
+
+            try {
+                ModuleLayer boot = ModuleLayer.boot();
+                Configuration parent = boot.configuration();
+                ModuleFinder finder = ModuleFinder.of(classpathFiles.stream().map(File::toPath).toArray(Path[]::new));
+                Set<String> modules = finder.findAll()
+                                            .stream()
+                                            .map(ModuleReference::descriptor)
+                                            .map(ModuleDescriptor::name)
+                                            .collect(Collectors.toSet());
+                Configuration cf = parent.resolveAndBind(finder, ModuleFinder.of(), modules);
+                ClassLoader loader = boot.defineModulesWithOneLoader(cf, urlClassLoader)
+                                         .findLoader(modules.stream().findFirst().orElseThrow());
+                return new CompilationClassLoader(urlClassLoader, loader, true);
+            } catch (Exception exception) {
+                if (strict) {
+                    closeQuietly(urlClassLoader);
+                    throw new CompilationException("Unable to create modular class loader", exception);
+                }
+
+                LOGGER.warn("Unable to create modular class loader");
+                LOGGER.info("", exception);
+                return new CompilationClassLoader(urlClassLoader, urlClassLoader, false);
+            }
+        }
+
+        private static void closeQuietly(URLClassLoader urlClassLoader) {
+            try {
+                urlClassLoader.close();
+            } catch (IOException exception) {
+                LOGGER.debug("Unable to close class loader", exception);
+            }
+        }
+
+        @Override
+        public void close() throws IOException {
+            urlClassLoader.close();
+        }
     }
 }

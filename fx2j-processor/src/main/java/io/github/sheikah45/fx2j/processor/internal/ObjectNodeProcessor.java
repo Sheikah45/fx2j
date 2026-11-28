@@ -97,6 +97,7 @@ public class ObjectNodeProcessor {
     private final List<FxmlProperty.EventHandler> handlerProperties = new ArrayList<>();
     private final List<ClassInstanceElement> definedChildren = new ArrayList<>();
     private final List<ScriptElement> scripts = new ArrayList<>();
+    private final Set<Path> includedFiles = new LinkedHashSet<>();
 
     private Type objectType;
     private Type[] typeArguments;
@@ -151,6 +152,41 @@ public class ObjectNodeProcessor {
 
     public ObjectNodeCode getNodeCode() {
         return nodeCode;
+    }
+
+    private void processIncludeInitialization(Path source) {
+        Path includedFilePath = filePath.resolveSibling(source).toAbsolutePath().normalize();
+        includedFiles.add(includedFilePath);
+        FxmlProcessor includedProcessor = new FxmlProcessor(includedFilePath, resourceRootPath, rootPackage,
+                                                            typeResolver.getClassLoader());
+        includedFiles.addAll(includedProcessor.getIncludedFiles());
+        objectType = typeResolver.resolveClassFromType(includedProcessor.getRootClass());
+
+        if (objectType == null) {
+            throw new IllegalArgumentException(
+                    "Unable to determine object class for %s".formatted(filePath.resolveSibling(source)));
+        }
+
+        resolveIdentifier();
+
+        String builderIdentifier = objectIdentifier + "Builder";
+        String processorClassName = includedProcessor.getCanonicalClassName();
+        initializers.add(CodeValues.declaration(processorClassName, builderIdentifier,
+                                                CodeValues.newInstance(processorClassName)));
+        initializers.add(CodeValues.methodCall(CodeValues.variable(builderIdentifier), "build", CodeValues.nullValue(),
+                                               CodeValues.nullValue(),
+                                               CodeValues.variable(FxmlProcessor.RESOURCES_NAME),
+                                               CodeValues.variable(FxmlProcessor.CONTROLLER_FACTORY_NAME)));
+        initializers.add(CodeValues.declaration(objectType, objectIdentifier,
+                                                CodeValues.methodCall(builderIdentifier, "getRoot")));
+
+        Class<?> includedControllerClass = typeResolver.resolveClassFromType(includedProcessor.getControllerClass());
+        if (includedControllerClass != Object.class && providedId != null) {
+            String controllerIdentifier = objectIdentifier + "Controller";
+            initializers.add(CodeValues.declaration(includedControllerClass, controllerIdentifier,
+                                                    CodeValues.methodCall(builderIdentifier, "getController")));
+            processControllerSetter(controllerIdentifier, includedControllerClass);
+        }
     }
 
     private ObjectNodeCode processNode() {
@@ -286,36 +322,15 @@ public class ObjectNodeProcessor {
 
     }
 
-    private void processIncludeInitialization(Path source) {
-        FxmlProcessor includedProcessor = new FxmlProcessor(filePath.resolveSibling(source), resourceRootPath,
-                                                            rootPackage, typeResolver.getClassLoader());
-        objectType = typeResolver.resolveClassFromType(includedProcessor.getRootClass());
+    private ObjectNodeCode buildChildNode(ClassInstanceElement element) {
+        ObjectNodeProcessor childProcessor = new ObjectNodeProcessor(element, controllerClass, resolverContainer,
+                                                                     filePath, resourceRootPath, rootPackage);
+        includedFiles.addAll(childProcessor.getIncludedFiles());
+        ObjectNodeCode nodeCode = childProcessor.getNodeCode();
+        initializers.add(CodeValues.lineBreak());
+        initializers.addAll(nodeCode.initializers());
 
-        if (objectType == null) {
-            throw new IllegalArgumentException(
-                    "Unable to determine object class for %s".formatted(filePath.resolveSibling(source)));
-        }
-
-        resolveIdentifier();
-
-        String builderIdentifier = objectIdentifier + "Builder";
-        String processorClassName = includedProcessor.getCanonicalClassName();
-        initializers.add(CodeValues.declaration(processorClassName, builderIdentifier,
-                                                CodeValues.newInstance(processorClassName)));
-        initializers.add(CodeValues.methodCall(CodeValues.variable(builderIdentifier), "build", CodeValues.nullValue(),
-                                               CodeValues.nullValue(),
-                                               CodeValues.variable(FxmlProcessor.RESOURCES_NAME),
-                                               CodeValues.variable(FxmlProcessor.CONTROLLER_FACTORY_NAME)));
-        initializers.add(CodeValues.declaration(objectType, objectIdentifier,
-                                                CodeValues.methodCall(builderIdentifier, "getRoot")));
-
-        Class<?> includedControllerClass = typeResolver.resolveClassFromType(includedProcessor.getControllerClass());
-        if (includedControllerClass != Object.class && providedId != null) {
-            String controllerIdentifier = objectIdentifier + "Controller";
-            initializers.add(CodeValues.declaration(includedControllerClass, controllerIdentifier,
-                                                    CodeValues.methodCall(builderIdentifier, "getController")));
-            processControllerSetter(controllerIdentifier, includedControllerClass);
-        }
+        return nodeCode;
     }
 
     private void processConstructorInitialization(String className) {
@@ -694,13 +709,13 @@ public class ObjectNodeProcessor {
         }
     }
 
-    private ObjectNodeCode buildChildNode(ClassInstanceElement element) {
-        ObjectNodeCode nodeCode = new ObjectNodeProcessor(element, controllerClass, resolverContainer, filePath,
-                                                          resourceRootPath, rootPackage).getNodeCode();
-        initializers.add(CodeValues.lineBreak());
-        initializers.addAll(nodeCode.initializers());
-
-        return nodeCode;
+    /**
+     * Returns the fxml files read through fx:include while processing this node, including nested includes.
+     *
+     * @return the absolute, normalized paths of the included fxml files
+     */
+    public Set<Path> getIncludedFiles() {
+        return Set.copyOf(includedFiles);
     }
 
     private boolean propertyIsMutable(String property) {

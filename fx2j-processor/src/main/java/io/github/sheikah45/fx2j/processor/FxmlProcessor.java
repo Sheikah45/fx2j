@@ -54,6 +54,7 @@ public class FxmlProcessor {
     private final String canonicalClassName;
     private final ObjectNodeCode objectNodeCode;
     private final Class<?> rootClass;
+    private final Set<Path> includedFiles;
 
     /**
      * FxmlProcessor is responsible for processing an FXML file and generating the corresponding Java code.
@@ -98,9 +99,11 @@ public class FxmlProcessor {
                                         .orElse(Object.class);
 
         Path absoluteResourceRootPath = resourceRootPath.toAbsolutePath();
-        objectNodeCode = new ObjectNodeProcessor(fxmlComponents.rootNode(), controllerClass, resolverContainer,
-                                                 absoluteFilePath, absoluteResourceRootPath,
-                                                 this.rootPackage).getNodeCode();
+        ObjectNodeProcessor objectNodeProcessor = new ObjectNodeProcessor(fxmlComponents.rootNode(), controllerClass,
+                                                                          resolverContainer, absoluteFilePath,
+                                                                          absoluteResourceRootPath, this.rootPackage);
+        objectNodeCode = objectNodeProcessor.getNodeCode();
+        includedFiles = objectNodeProcessor.getIncludedFiles();
         rootClass = typeResolver.wrapType(objectNodeCode.nodeClass());
 
         relativeFilePath = absoluteResourceRootPath.relativize(absoluteFilePath);
@@ -281,6 +284,26 @@ public class FxmlProcessor {
      */
     public Class<?> getControllerClass() {
         return controllerClass;
+    }
+
+    /**
+     * Returns the fxml files that were read through fx:include while processing this file, including nested
+     * includes. The generated code depends on these files, so it is stale whenever one of them changes.
+     *
+     * @return The absolute, normalized paths of the included fxml files.
+     */
+    public Set<Path> getIncludedFiles() {
+        return includedFiles;
+    }
+
+    /**
+     * Returns the information about the generated builder that is needed to generate the Fx2jBuilderFinder and the
+     * module-info.
+     *
+     * @return The builder information of this processor.
+     */
+    public FxmlBuilderInfo getBuilderInfo() {
+        return new FxmlBuilderInfo(relativeFilePath, canonicalClassName, getRequiredModules());
     }
 
     /**

@@ -99,6 +99,8 @@ public class Fx2jPlugin implements Plugin<Project> {
                 .set(layout.dir(fx2jSourceSet.map(sourceSet -> singleSourceDirectory(sourceSet.getJava()))));
             task.getGeneratedResourceDirectory()
                 .set(layout.dir(fx2jSourceSet.map(sourceSet -> singleSourceDirectory(sourceSet.getResources()))));
+            task.getIncrementalStateFile()
+                .set(layout.getBuildDirectory().file("fx2j/" + task.getName() + "/incremental-state.bin"));
         });
 
         TaskProvider<Jar> fx2jJarTask = tasks.register(fx2jSourceSet.map(SourceSet::getJarTaskName)

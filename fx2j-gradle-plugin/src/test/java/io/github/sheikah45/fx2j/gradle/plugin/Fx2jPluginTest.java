@@ -17,7 +17,10 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.nio.file.attribute.FileTime;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.List;
 import java.util.Objects;
 import java.util.stream.Stream;
 
@@ -455,6 +458,203 @@ public class Fx2jPluginTest {
         BuildTask fx2jJar = result.task(":fx2jJar");
         assertNotNull(fx2jJar);
         assertEquals(TaskOutcome.SUCCESS, fx2jJar.getOutcome());
+    }
+
+    @Test
+    public void testIncrementalOnlyRecompilesChangedFiles() throws IOException {
+        copyResourcesToProject("main", "/fxml/integer.fxml", "/fxml/double.fxml");
+        Path integerBuilder = projectPath.resolve("src/fx2j/java/fx2j/builder/fxml/IntegerBuilder.java");
+        Path doubleBuilder = projectPath.resolve("src/fx2j/java/fx2j/builder/fxml/DoubleBuilder.java");
+
+        assertEquals(TaskOutcome.SUCCESS, compileFx2j().getOutcome());
+        FileTime doubleBuilderModified = Files.getLastModifiedTime(doubleBuilder);
+        assertFalse(Files.readString(integerBuilder).contains("int0 = 1;"));
+
+        replaceInProjectResource("main", "fxml/integer.fxml", "fx:value=\"0\"", "fx:value=\"1\"");
+
+        BuildResult result = compileFx2jRunner("--info").build();
+        assertEquals(TaskOutcome.SUCCESS, Objects.requireNonNull(result.task(":compileFx2j")).getOutcome());
+        assertTrue(result.getOutput().contains("Compiling 1 out of 2 fxml files incrementally"));
+        assertTrue(Files.readString(integerBuilder).contains("int0 = 1;"));
+        assertEquals(doubleBuilderModified, Files.getLastModifiedTime(doubleBuilder));
+        assertFinderReferences("fxml.IntegerBuilder", "fxml.DoubleBuilder");
+    }
+
+    private BuildTask compileFx2j() {
+        return Objects.requireNonNull(compileFx2jRunner().build().task(":compileFx2j"));
+    }
+
+    private void replaceInProjectResource(String sourceSet, String resource, String target, String replacement)
+            throws IOException {
+        Path resourcePath = projectPath.resolve("src").resolve(sourceSet).resolve("resources").resolve(resource);
+        String content = Files.readString(resourcePath);
+        assertTrue(content.contains(target));
+        Files.writeString(resourcePath, content.replace(target, replacement));
+    }
+
+    private GradleRunner compileFx2jRunner(String... extraArguments) {
+        List<String> arguments = new ArrayList<>(List.of("compileFx2j"));
+        arguments.addAll(List.of(extraArguments));
+        return GradleRunner.create()
+                           .withProjectDir(projectPath.toFile())
+                           .withArguments(arguments)
+                           .withPluginClasspath()
+                           .forwardOutput();
+    }
+
+    private void assertFinderReferences(String... builderClasses) throws IOException {
+        String finder = Files.readString(projectPath.resolve("src/fx2j/java/fx2j/builder/Fx2jBuilderFinder.java"));
+        for (String builderClass : builderClasses) {
+            assertTrue(finder.contains(builderClass), () -> "Finder does not reference " + builderClass);
+        }
+    }
+
+    @Test
+    public void testIncrementalRemovedFile() throws IOException {
+        copyResourcesToProject("main", "/fxml/integer.fxml", "/fxml/double.fxml");
+
+        assertEquals(TaskOutcome.SUCCESS, compileFx2j().getOutcome());
+        Files.delete(projectPath.resolve("src/main/resources/fxml/double.fxml"));
+
+        BuildResult result = compileFx2jRunner("--info").build();
+        assertEquals(TaskOutcome.SUCCESS, Objects.requireNonNull(result.task(":compileFx2j")).getOutcome());
+        assertTrue(result.getOutput().contains("Compiling 0 out of 1 fxml files incrementally"));
+        assertTrue(Files.exists(projectPath.resolve("src/fx2j/java/fx2j/builder/fxml/IntegerBuilder.java")));
+        assertFalse(Files.exists(projectPath.resolve("src/fx2j/java/fx2j/builder/fxml/DoubleBuilder.java")));
+        assertFinderReferences("fxml.IntegerBuilder");
+        assertFalse(Files.readString(projectPath.resolve("src/fx2j/java/fx2j/builder/Fx2jBuilderFinder.java"))
+                         .contains("DoubleBuilder"));
+    }
+
+    @Test
+    public void testIncrementalAddedFile() throws IOException {
+        copyResourcesToProject("main", "/fxml/integer.fxml");
+
+        assertEquals(TaskOutcome.SUCCESS, compileFx2j().getOutcome());
+        copyResourcesToProject("main", "/fxml/double.fxml");
+
+        BuildResult result = compileFx2jRunner("--info").build();
+        assertEquals(TaskOutcome.SUCCESS, Objects.requireNonNull(result.task(":compileFx2j")).getOutcome());
+        assertTrue(result.getOutput().contains("Compiling 1 out of 2 fxml files incrementally"));
+        assertTrue(Files.exists(projectPath.resolve("src/fx2j/java/fx2j/builder/fxml/DoubleBuilder.java")));
+        assertFinderReferences("fxml.IntegerBuilder", "fxml.DoubleBuilder");
+    }
+
+    @Test
+    public void testIncrementalRecompilesFilesIncludingAChangedFile() throws IOException {
+        useJavaFxControls();
+        copyResourcesToProject("main", "/fxml/include/parent.fxml", "/fxml/include/child.fxml", "/fxml/integer.fxml");
+        Path parentBuilder = projectPath.resolve("src/fx2j/java/fx2j/builder/fxml/include/ParentBuilder.java");
+
+        assertEquals(TaskOutcome.SUCCESS, compileFx2j().getOutcome());
+        assertTrue(Files.readString(parentBuilder).contains("Label label0 ="));
+
+        replaceInProjectResource("main", "fxml/include/child.fxml", "Label", "Button");
+
+        BuildResult result = compileFx2jRunner("--info").build();
+        assertEquals(TaskOutcome.SUCCESS, Objects.requireNonNull(result.task(":compileFx2j")).getOutcome());
+        assertTrue(result.getOutput().contains("Compiling 2 out of 3 fxml files incrementally"));
+        assertTrue(Files.readString(parentBuilder).contains("Button button0 ="));
+    }
+
+    private void useJavaFxControls() throws IOException {
+        Files.writeString(buildGradlePath, """
+                                            repositories {
+                                                mavenCentral()
+                                            }
+                                           
+                                            javafx {
+                                                version = "21"
+                                                modules = ["javafx.controls"]
+                                            }
+                                           """, StandardOpenOption.APPEND);
+    }
+
+    @Test
+    public void testChangedExcludedIncludeRecompilesIncludingFile() throws IOException {
+        Files.writeString(buildGradlePath, """
+                                            fx2j {
+                                                excludes.add("fxml/include/child.fxml")
+                                            }
+                                           """, StandardOpenOption.APPEND);
+        useJavaFxControls();
+
+        copyResourcesToProject("main", "/fxml/include/parent.fxml", "/fxml/include/child.fxml");
+        Path parentBuilder = projectPath.resolve("src/fx2j/java/fx2j/builder/fxml/include/ParentBuilder.java");
+
+        assertEquals(TaskOutcome.SUCCESS, compileFx2j().getOutcome());
+        assertFalse(Files.exists(projectPath.resolve("src/fx2j/java/fx2j/builder/fxml/include/ChildBuilder.java")));
+        assertTrue(Files.readString(parentBuilder).contains("Label label0 ="));
+
+        replaceInProjectResource("main", "fxml/include/child.fxml", "Label", "Button");
+
+        BuildResult result = compileFx2jRunner("--info").build();
+        assertEquals(TaskOutcome.SUCCESS, Objects.requireNonNull(result.task(":compileFx2j")).getOutcome());
+        assertTrue(result.getOutput().contains("Compiling 1 out of 1 fxml files incrementally"));
+        assertTrue(Files.readString(parentBuilder).contains("Button button0 ="));
+    }
+
+    @Test
+    public void testIncrementalRetriesFailedFiles() throws IOException {
+        copyResourcesToProject("main", "/fxml/bad.fxml", "/fxml/integer.fxml");
+
+        assertEquals(TaskOutcome.SUCCESS, compileFx2j().getOutcome());
+        copyResourcesToProject("main", "/fxml/double.fxml");
+
+        BuildResult result = compileFx2jRunner("--info").build();
+        assertEquals(TaskOutcome.SUCCESS, Objects.requireNonNull(result.task(":compileFx2j")).getOutcome());
+        assertTrue(result.getOutput().contains("Compiling 2 out of 3 fxml files incrementally"));
+        assertFalse(Files.exists(projectPath.resolve("src/fx2j/java/fx2j/builder/fxml/BadBuilder.java")));
+        assertFinderReferences("fxml.IntegerBuilder", "fxml.DoubleBuilder");
+    }
+
+    @Test
+    public void testSettingsChangeRecompilesAllFiles() throws IOException {
+        copyResourcesToProject("main", "/fxml/integer.fxml", "/fxml/double.fxml");
+
+        assertEquals(TaskOutcome.SUCCESS, compileFx2j().getOutcome());
+        Files.writeString(buildGradlePath, """
+                                            fx2j {
+                                                basePackage = "fx2j.extended.builder"
+                                            }
+                                           """, StandardOpenOption.APPEND);
+
+        BuildResult result = compileFx2jRunner("--info").build();
+        assertEquals(TaskOutcome.SUCCESS, Objects.requireNonNull(result.task(":compileFx2j")).getOutcome());
+        assertTrue(result.getOutput().contains("Compiling all 2 fxml files"));
+        assertFalse(Files.exists(projectPath.resolve("src/fx2j/java/fx2j/builder/fxml/IntegerBuilder.java")));
+        assertTrue(Files.exists(projectPath.resolve("src/fx2j/java/fx2j/extended/builder/fxml/IntegerBuilder.java")));
+    }
+
+    @Test
+    public void testFullCompilationAfterLoadingFromBuildCache() throws IOException {
+        Files.writeString(projectPath.resolve("settings.gradle"), """
+                                                                  buildCache {
+                                                                      local {
+                                                                          directory = new File(rootDir, 'build-cache')
+                                                                      }
+                                                                  }
+                                                                  """);
+        copyResourcesToProject("main", "/fxml/integer.fxml", "/fxml/double.fxml");
+
+        assertEquals(TaskOutcome.SUCCESS,
+                     Objects.requireNonNull(compileFx2jRunner("--build-cache").build().task(":compileFx2j"))
+                            .getOutcome());
+        try (Stream<Path> files = Files.walk(projectPath.resolve("src/fx2j"))) {
+            files.sorted(Comparator.reverseOrder()).map(Path::toFile).forEach(File::delete);
+        }
+        assertEquals(TaskOutcome.FROM_CACHE,
+                     Objects.requireNonNull(compileFx2jRunner("--build-cache").build().task(":compileFx2j"))
+                            .getOutcome());
+
+        replaceInProjectResource("main", "fxml/integer.fxml", "fx:value=\"0\"", "fx:value=\"1\"");
+
+        BuildResult result = compileFx2jRunner("--build-cache", "--info").build();
+        assertEquals(TaskOutcome.SUCCESS, Objects.requireNonNull(result.task(":compileFx2j")).getOutcome());
+        assertTrue(result.getOutput().contains("Compiling all 2 fxml files"));
+        assertTrue(Files.readString(projectPath.resolve("src/fx2j/java/fx2j/builder/fxml/IntegerBuilder.java"))
+                        .contains("int0 = 1;"));
+        assertFinderReferences("fxml.IntegerBuilder", "fxml.DoubleBuilder");
     }
 
     @AfterEach
