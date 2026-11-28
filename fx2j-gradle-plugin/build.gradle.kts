@@ -1,10 +1,10 @@
 plugins {
     `maven-publish`
 
-    id("com.gradle.plugin-publish") version "1.2.1"
+    alias(libs.plugins.gradle.plugin.publish)
 
-    id("io.github.sheikah45.fx2j.conventions-publish")
-    id("io.github.sheikah45.fx2j.conventions-java")
+    alias(libs.plugins.fx2j.conventions.publish)
+    alias(libs.plugins.fx2j.conventions.java)
 }
 
 group = "io.github.sheikah45.fx2j"

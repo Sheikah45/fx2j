@@ -1,0 +1,40 @@
+[versions]
+antlr = "4.13.1"
+#noinspection UnusedVersionCatalogEntry
+javafx = "21"
+junit = "5.10.0"
+maven = "3.9.11"
+
+[libraries]
+antlr = { module = "org.antlr:antlr4", version.ref = "antlr" }
+javapoet = { module = "com.squareup:javapoet", version = "1.13.0" }
+javax-inject = { module = "javax.inject:javax.inject", version = "1" }
+#noinspection UnusedVersionCatalogEntry
+junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
+#noinspection UnusedVersionCatalogEntry
+junit-jupiter-api = { module = "org.junit.jupiter:junit-jupiter-api", version.ref = "junit" }
+#noinspection UnusedVersionCatalogEntry
+junit-jupiter-engine = { module = "org.junit.jupiter:junit-jupiter-engine", version.ref = "junit" }
+#noinspection UnusedVersionCatalogEntry
+junit-jupiter-params = { module = "org.junit.jupiter:junit-jupiter-params", version.ref = "junit" }
+# Versioned by junit-bom
+#noinspection UnusedVersionCatalogEntry
+junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }
+maven-core = { module = "org.apache.maven:maven-core", version.ref = "maven" }
+maven-distribution = { module = "org.apache.maven:apache-maven", version.ref = "maven" }
+maven-plugin-api = { module = "org.apache.maven:maven-plugin-api", version.ref = "maven" }
+maven-plugin-annotations = { module = "org.apache.maven.plugin-tools:maven-plugin-annotations", version = "3.15.1" }
+
+# Gradle plugins applied by the convention plugins in buildSrc
+javafx-gradle-plugin = { module = "org.openjfx:javafx-plugin", version = "0.1.0" }
+test-logger-gradle-plugin = { module = "com.adarshr:gradle-test-logger-plugin", version = "4.0.0" }
+
+[plugins]
+gradle-plugin-publish = { id = "com.gradle.plugin-publish", version = "1.2.1" }
+maven-plugin-development = { id = "org.gradlex.maven-plugin-development", version = "1.0.3" }
+
+# Convention plugins from buildSrc, which provides their version
+fx2j-conventions-java = { id = "io.github.sheikah45.fx2j.conventions-java" }
+fx2j-conventions-javafx = { id = "io.github.sheikah45.fx2j.conventions-javafx" }
+fx2j-conventions-library = { id = "io.github.sheikah45.fx2j.conventions-library" }
+fx2j-conventions-publish = { id = "io.github.sheikah45.fx2j.conventions-publish" }

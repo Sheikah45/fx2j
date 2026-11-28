@@ -77,6 +77,7 @@ public class Fx2jPlugin implements Plugin<Project> {
                                                            .plus(project.files(sourceSet.getOutput())));
 
             tasks.named(sourceSet.getCompileJavaTaskName()).configure(task -> task.dependsOn(compileFxmlTask));
+            tasks.named(sourceSet.getProcessResourcesTaskName()).configure(task -> task.dependsOn(compileFxmlTask));
         });
 
         compileFxmlTask.configure(task -> {
