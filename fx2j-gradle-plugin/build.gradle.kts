@@ -43,6 +43,8 @@ afterEvaluate {
     publishing.publications {
         this.named<MavenPublication>("fx2jPluginPluginMarkerMaven").configure {
             this.pom {
+                name.set(project.property("project_display_name").toString())
+                description.set(project.property("project_description").toString())
                 url.set(providers.gradleProperty("project_website"))
                 issueManagement {
                     system.set("GitHub")
@@ -73,5 +75,4 @@ afterEvaluate {
             }
         }
     }
-
 }
