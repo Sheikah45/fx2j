@@ -59,16 +59,16 @@ publishing {
         create<MavenPublication>("maven") {
             from(components["java"])
             pom {
-                name.set(project.properties["project_display_name"].toString())
-                description.set(project.properties["project_description"].toString())
-                url.set(project.properties["project_website"].toString())
+                name.set(project.property("project_display_name").toString())
+                description.set(project.property("project_description").toString())
+                url.set(project.property("project_website").toString())
                 issueManagement {
                     system.set("GitHub")
-                    url.set(project.properties["project_issues"].toString())
+                    url.set(project.property("project_issues").toString())
                 }
                 scm {
-                    url.set(project.properties["project_website"].toString())
-                    connection.set("scm:git:${project.properties["project_vcs"].toString()}")
+                    url.set(project.property("project_website").toString())
+                    connection.set("scm:git:${project.property("project_vcs").toString()}")
                     developerConnection.set("scm:git:git@github.com:sheikah45/fx2j.git")
                 }
                 licenses {
@@ -91,15 +91,13 @@ publishing {
             }
         }
     }
-}
 
-publishing {
     repositories {
         maven {
-            url = uri("https://s01.oss.sonatype.org/service/local/staging/deploy/maven2/")
+            url = uri("https://ossrh-staging-api.central.sonatype.com/service/local/staging/deploy/maven2/")
             credentials {
-                username = project.properties["sonatypeUsername"].toString()
-                password = project.properties["sonatypePassword"].toString()
+                username = providers.gradleProperty("sonatypeUsername").orNull
+                password = providers.gradleProperty("sonatypePassword").orNull
             }
         }
         // Used by the Maven plugin integration tests
@@ -109,7 +107,6 @@ publishing {
         }
     }
 }
-
 
 signing {
     // Signatures are only required for real publications, not for the repository the tests publish to
@@ -122,4 +119,8 @@ signing {
         sign(this)
     }
     sign(configurations.archives.get())
+}
+
+tasks.withType<PublishToMavenRepository>().configureEach {
+    dependsOn(tasks.withType<Sign>())
 }
