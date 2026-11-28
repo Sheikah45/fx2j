@@ -42,6 +42,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -103,9 +104,12 @@ public abstract class CompileFx2jTask extends DefaultTask {
         try {
             compiler.compile(request, determineChanges(inputChanges, classpathRoots));
         } catch (Fx2jClassNameCollisionException exception) {
-            throw new ClassNameCollisionException(exception.getMessage());
+            throw new ClassNameCollisionException(
+                    Objects.requireNonNullElse(exception.getMessage(), "fx2j builder class names collide"));
         } catch (Fx2jCompilationException exception) {
-            throw new CompilationException(exception.getMessage(), exception.getCause());
+            String message = Objects.requireNonNullElse(exception.getMessage(), "fx2j compilation failed");
+            Throwable cause = exception.getCause();
+            throw cause == null ? new CompilationException(message) : new CompilationException(message, cause);
         }
     }
 

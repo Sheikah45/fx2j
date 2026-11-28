@@ -60,7 +60,7 @@ public class MethodResolver {
             }
 
             try {
-                Method valueMethod = defaultProperty.getClass().getMethod("value");
+                Method valueMethod = defaultProperty.annotationType().getMethod("value");
                 return (String) valueMethod.invoke(defaultProperty);
             } catch (IllegalAccessException | InvocationTargetException | NoSuchMethodException e) {
                 throw new RuntimeException(e);
@@ -231,8 +231,8 @@ public class MethodResolver {
         }
 
         try {
-            Method valueMethod = namedArg.getClass().getMethod("value");
-            Method defaultValueMethod = namedArg.getClass().getMethod("defaultValue");
+            Method valueMethod = namedArg.annotationType().getMethod("value");
+            Method defaultValueMethod = namedArg.annotationType().getMethod("defaultValue");
             return new NamedArgValue(parameter.getType(), (String) valueMethod.invoke(namedArg),
                                      (String) defaultValueMethod.invoke(namedArg));
         } catch (IllegalAccessException | InvocationTargetException | NoSuchMethodException e) {

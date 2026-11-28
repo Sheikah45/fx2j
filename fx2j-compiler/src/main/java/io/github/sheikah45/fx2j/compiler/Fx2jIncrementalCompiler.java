@@ -5,6 +5,7 @@ import io.github.sheikah45.fx2j.processor.Fx2jProcessor;
 import io.github.sheikah45.fx2j.processor.FxmlBuilderInfo;
 import io.github.sheikah45.fx2j.processor.FxmlProcessor;
 import io.github.sheikah45.fx2j.processor.ProcessorException;
+import org.jspecify.annotations.Nullable;
 
 import java.io.File;
 import java.io.IOException;
@@ -139,10 +140,11 @@ public final class Fx2jIncrementalCompiler {
             ClassDependencyCollector dependencyCollector = new ClassDependencyCollector(
                     classpath.stream().filter(Files::isDirectory).toList(), logger);
             for (String key : keysToProcess) {
-                Path file = fxmlFiles.get(key);
+                Path file = Objects.requireNonNull(fxmlFiles.get(key));
                 try {
                     FxmlProcessor processor = new FxmlProcessor(file, fxmlResourceDirectory, rootPackage,
-                                                                classLoader.loader());
+                                                                // Created above whenever there are keys to process
+                                                                Objects.requireNonNull(classLoader).loader());
                     processors.add(processor);
                     Set<String> includes = processor.getIncludedFiles()
                                                     .stream()
@@ -161,7 +163,10 @@ public final class Fx2jIncrementalCompiler {
                     logger.warn("Failed to compile `%s` due to %s".formatted(file, exception.getMessage()));
                     if (exception instanceof ProcessorException processorException) {
                         logger.info("Failed node: \n %s".formatted(processorException.getNode()));
-                        logger.debug("Caused by:", processorException.getCause());
+                        Throwable cause = processorException.getCause();
+                        if (cause != null) {
+                            logger.debug("Caused by:", cause);
+                        }
                     } else {
                         logger.debug("Caused by:", exception);
                     }
@@ -261,7 +266,8 @@ public final class Fx2jIncrementalCompiler {
         return fxmlRoot.relativize(toRealPath(file)).toString().replace(File.separatorChar, '/');
     }
 
-    private IncrementalState readPreviousState(Path fxmlRoot, List<String> classpathRootPaths, Path sourcePath) {
+    private @Nullable IncrementalState readPreviousState(Path fxmlRoot, List<String> classpathRootPaths,
+                                                         Path sourcePath) {
         IncrementalState previousState = IncrementalState.read(stateFile, logger);
         if (previousState == null) {
             logger.info("No usable incremental state found, compiling all fxml files");

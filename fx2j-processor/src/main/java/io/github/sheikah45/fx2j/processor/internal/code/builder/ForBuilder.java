@@ -9,6 +9,7 @@ import io.github.sheikah45.fx2j.processor.internal.code.Statement;
 import io.github.sheikah45.fx2j.processor.internal.code.StatementExpression;
 import io.github.sheikah45.fx2j.processor.internal.code.TypeValue;
 import io.github.sheikah45.fx2j.processor.internal.code.TypeValues;
+import org.jspecify.annotations.Nullable;
 
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
@@ -18,7 +19,7 @@ import java.util.function.Consumer;
 
 public final class ForBuilder {
 
-    private ForTypeBuilder forTypeBuilder;
+    private @Nullable ForTypeBuilder forTypeBuilder;
     private BlockStatement.Block body = CodeValues.block();
 
     public ForBuilder() {}
@@ -57,7 +58,7 @@ public final class ForBuilder {
 
         final class Basic implements ForTypeBuilder {
             private final List<Expression> incrementors = new ArrayList<>();
-            private InitializerBuilder initializerBuilder;
+            private @Nullable InitializerBuilder initializerBuilder;
             private Expression terminator = CodeValues.empty();
 
             private Basic() {}

@@ -53,6 +53,10 @@ public class StringUtils {
     }
 
     public static String fxmlFileToPackageName(Path filePath) {
-        return filePath.getParent().toString().replace(File.separatorChar, '.').toLowerCase(Locale.ROOT);
+        Path parent = filePath.getParent();
+        if (parent == null) {
+            return "";
+        }
+        return parent.toString().replace(File.separatorChar, '.').toLowerCase(Locale.ROOT);
     }
 }

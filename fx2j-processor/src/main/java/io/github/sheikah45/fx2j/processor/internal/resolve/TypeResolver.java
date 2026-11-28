@@ -1,6 +1,7 @@
 package io.github.sheikah45.fx2j.processor.internal.resolve;
 
 import io.github.sheikah45.fx2j.processor.internal.utils.StringUtils;
+import org.jspecify.annotations.Nullable;
 
 import java.lang.invoke.MethodType;
 import java.lang.reflect.ParameterizedType;
@@ -55,7 +56,7 @@ public class TypeResolver {
         return clazz;
     }
 
-    private Class<?> resolveWithoutCache(String typeName) {
+    private @Nullable Class<?> resolveWithoutCache(String typeName) {
         Class<?> clazz = findClass(typeName);
         if (clazz != null) {
             return clazz;
@@ -77,7 +78,7 @@ public class TypeResolver {
         return clazz;
     }
 
-    private Class<?> findClass(String className) {
+    private @Nullable Class<?> findClass(String className) {
         lookedUpClassNames.add(className);
         try {
             return Class.forName(className, false, classLoader);
@@ -120,7 +121,7 @@ public class TypeResolver {
                          .map(this::resolveTypeLowerBound)
                          .toArray(Class[]::new);
         } else {
-            return null;
+            return new Class<?>[0];
         }
     }
 

@@ -111,7 +111,9 @@ public class FxmlProcessor {
 
         relativeFilePath = absoluteResourceRootPath.relativize(absoluteFilePath);
         String relativePackage = StringUtils.fxmlFileToPackageName(relativeFilePath);
-        String packageName = rootPackage.isBlank() ? relativePackage : "%s.%s".formatted(rootPackage, relativePackage);
+        String packageName = rootPackage.isBlank() ? relativePackage :
+                             relativePackage.isBlank() ? rootPackage :
+                             "%s.%s".formatted(rootPackage, relativePackage);
         javaFile = JavaFile.builder(packageName, generateTypeSpec()).build();
         canonicalClassName = JavaFileUtils.getCanonicalClassName(javaFile);
     }

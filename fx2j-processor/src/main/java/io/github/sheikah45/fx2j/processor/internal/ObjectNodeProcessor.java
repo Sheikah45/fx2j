@@ -43,6 +43,7 @@ import io.github.sheikah45.fx2j.processor.internal.resolve.ResolverContainer;
 import io.github.sheikah45.fx2j.processor.internal.resolve.TypeResolver;
 import io.github.sheikah45.fx2j.processor.internal.resolve.ValueResolver;
 import io.github.sheikah45.fx2j.processor.internal.utils.StringUtils;
+import org.jspecify.annotations.Nullable;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
@@ -88,7 +89,7 @@ public class ObjectNodeProcessor {
     private final Path resourceRootPath;
     private final String rootPackage;
     private final ObjectNodeCode nodeCode;
-    private final String providedId;
+    private final @Nullable String providedId;
 
     private final List<Statement> initializers = new ArrayList<>();
     private final List<ClassInstanceElement> defaultPropertyElements = new ArrayList<>();
@@ -100,8 +101,11 @@ public class ObjectNodeProcessor {
     private final Set<Path> includedFiles = new LinkedHashSet<>();
     private final List<FxmlProcessor> includedProcessors = new ArrayList<>();
 
+    // Assigned while processing the node, before any use
+    @SuppressWarnings("NullAway.Init")
     private Type objectType;
-    private Type[] typeArguments;
+    private Type @Nullable [] typeArguments;
+    @SuppressWarnings("NullAway.Init")
     private String objectIdentifier;
 
     public ObjectNodeProcessor(ClassInstanceElement rootNode, Class<?> controllerClass,
@@ -358,7 +362,7 @@ public class ObjectNodeProcessor {
         processControllerSettersFromKnownClass(identifier, valueClass);
     }
 
-    private Type[] extractTypeArguments() {
+    private Type @Nullable [] extractTypeArguments() {
         return methodResolver.resolveSetter(controllerClass, objectIdentifier, objectType)
                              .map(Method::getGenericParameterTypes)
                              .map(types -> types[0])

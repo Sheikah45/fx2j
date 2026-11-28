@@ -1,5 +1,6 @@
 [versions]
 antlr = "4.13.1"
+errorprone = "2.53.0"
 #noinspection UnusedVersionCatalogEntry
 javafx = "21"
 junit = "5.10.0"
@@ -7,8 +8,10 @@ maven = "3.9.11"
 
 [libraries]
 antlr = { module = "org.antlr:antlr4", version.ref = "antlr" }
+errorprone-core = { module = "com.google.errorprone:error_prone_core", version.ref = "errorprone" }
 javapoet = { module = "com.squareup:javapoet", version = "1.13.0" }
 javax-inject = { module = "javax.inject:javax.inject", version = "1" }
+jspecify = { module = "org.jspecify:jspecify", version = "1.0.1" }
 #noinspection UnusedVersionCatalogEntry
 junit-bom = { module = "org.junit:junit-bom", version.ref = "junit" }
 #noinspection UnusedVersionCatalogEntry
@@ -24,8 +27,10 @@ maven-core = { module = "org.apache.maven:maven-core", version.ref = "maven" }
 maven-distribution = { module = "org.apache.maven:apache-maven", version.ref = "maven" }
 maven-plugin-api = { module = "org.apache.maven:maven-plugin-api", version.ref = "maven" }
 maven-plugin-annotations = { module = "org.apache.maven.plugin-tools:maven-plugin-annotations", version = "3.15.1" }
+nullaway = { module = "com.uber.nullaway:nullaway", version = "0.14.4" }
 
-# Gradle plugins applied by the convention plugins in buildSrc
+# Gradle plugins applied by the convention plugins in build-logic
+errorprone-gradle-plugin = { module = "net.ltgt.gradle:gradle-errorprone-plugin", version = "5.2.0" }
 javafx-gradle-plugin = { module = "org.openjfx:javafx-plugin", version = "0.1.0" }
 test-logger-gradle-plugin = { module = "com.adarshr:gradle-test-logger-plugin", version = "4.0.0" }
 
@@ -33,7 +38,7 @@ test-logger-gradle-plugin = { module = "com.adarshr:gradle-test-logger-plugin", 
 gradle-plugin-publish = { id = "com.gradle.plugin-publish", version = "1.2.1" }
 maven-plugin-development = { id = "org.gradlex.maven-plugin-development", version = "1.0.3" }
 
-# Convention plugins from buildSrc, which provides their version
+# Convention plugins from the included build-logic build, which provides their version
 fx2j-conventions-java = { id = "io.github.sheikah45.fx2j.conventions-java" }
 fx2j-conventions-javafx = { id = "io.github.sheikah45.fx2j.conventions-javafx" }
 fx2j-conventions-library = { id = "io.github.sheikah45.fx2j.conventions-library" }
