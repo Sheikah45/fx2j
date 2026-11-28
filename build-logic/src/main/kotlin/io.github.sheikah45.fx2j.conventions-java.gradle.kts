@@ -1,5 +1,5 @@
-import net.ltgt.gradle.errorprone.CheckSeverity
 import net.ltgt.gradle.errorprone.errorprone
+import net.ltgt.gradle.nullaway.nullaway
 import org.gradle.accessors.dm.LibrariesForLibs
 
 plugins {
@@ -7,6 +7,7 @@ plugins {
     jacoco
     id("com.adarshr.test-logger")
     id("net.ltgt.errorprone")
+    id("net.ltgt.nullaway")
 }
 
 java {
@@ -25,7 +26,7 @@ val libs = the<LibrariesForLibs>()
 
 dependencies {
     errorprone(libs.errorprone.core)
-    errorprone(libs.nullaway)
+    errorprone(libs.nullaway.api)
 
     compileOnly(libs.jspecify)
     testCompileOnly(libs.jspecify)
@@ -37,22 +38,18 @@ dependencies {
     testRuntimeOnly(libs.junit.platform.launcher)
 }
 
-// Libraries expose the annotations to their consumers' compile classpath without adding a runtime dependency
-pluginManager.withPlugin("java-library") {
-    dependencies {
-        "compileOnlyApi"(libs.jspecify)
-    }
+nullaway {
+    jspecifyMode = true
+    onlyNullMarked = true
 }
 
 tasks.withType<JavaCompile>().configureEach {
     options.errorprone {
         disableWarningsInGeneratedCode = true
-        // Generated sources such as the antlr parser are not null checked
-        excludedPaths = ".*/build/generated.*/.*"
-        check("NullAway", if (name.contains("test", ignoreCase = true)) CheckSeverity.OFF else CheckSeverity.ERROR)
-        // Only code in a @NullMarked scope, such as a module annotated in its module-info, is checked
-        option("NullAway:OnlyNullMarked", "true")
-        option("NullAway:JSpecifyMode", "true")
+        nullaway {
+            error()
+            treatGeneratedAsUnannotated = true
+        }
     }
 }
 
