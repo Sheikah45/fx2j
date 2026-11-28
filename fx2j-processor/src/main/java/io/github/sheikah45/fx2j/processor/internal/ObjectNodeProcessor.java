@@ -98,6 +98,7 @@ public class ObjectNodeProcessor {
     private final List<ClassInstanceElement> definedChildren = new ArrayList<>();
     private final List<ScriptElement> scripts = new ArrayList<>();
     private final Set<Path> includedFiles = new LinkedHashSet<>();
+    private final List<FxmlProcessor> includedProcessors = new ArrayList<>();
 
     private Type objectType;
     private Type[] typeArguments;
@@ -160,6 +161,7 @@ public class ObjectNodeProcessor {
         FxmlProcessor includedProcessor = new FxmlProcessor(includedFilePath, resourceRootPath, rootPackage,
                                                             typeResolver.getClassLoader());
         includedFiles.addAll(includedProcessor.getIncludedFiles());
+        includedProcessors.add(includedProcessor);
         objectType = typeResolver.resolveClassFromType(includedProcessor.getRootClass());
 
         if (objectType == null) {
@@ -326,6 +328,7 @@ public class ObjectNodeProcessor {
         ObjectNodeProcessor childProcessor = new ObjectNodeProcessor(element, controllerClass, resolverContainer,
                                                                      filePath, resourceRootPath, rootPackage);
         includedFiles.addAll(childProcessor.getIncludedFiles());
+        includedProcessors.addAll(childProcessor.getIncludedProcessors());
         ObjectNodeCode nodeCode = childProcessor.getNodeCode();
         initializers.add(CodeValues.lineBreak());
         initializers.addAll(nodeCode.initializers());
@@ -716,6 +719,15 @@ public class ObjectNodeProcessor {
      */
     public Set<Path> getIncludedFiles() {
         return Set.copyOf(includedFiles);
+    }
+
+    /**
+     * Returns the processors of the fxml files directly included through fx:include while processing this node.
+     *
+     * @return the processors of the included fxml files
+     */
+    public List<FxmlProcessor> getIncludedProcessors() {
+        return List.copyOf(includedProcessors);
     }
 
     private boolean propertyIsMutable(String property) {

@@ -13,6 +13,7 @@ import java.nio.file.Path;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -22,16 +23,21 @@ import java.util.Set;
  * {@code /} as the separator.
  *
  * @param fxmlRoot the absolute fxml resource root the keys are relative to
- * @param modular  whether the class loader was modular, which decides the required modules and the module-info
- * @param compiled the fxml files whose generated builders are on disk, by key
- * @param failed   the keys of the fxml files that failed to compile
+ * @param modular        whether the class loader was modular, which decides the required modules and the
+ *                       module-info
+ * @param classpathRoots the absolute paths of the classpath entries in order. Changes to the classes in directory
+ *                       entries are tracked per class, any other change to the entries recompiles every fxml file
+ * @param compiled       the fxml files whose generated builders are on disk, by key
+ * @param failed         the keys of the fxml files that failed to compile
  */
-record IncrementalState(String fxmlRoot, boolean modular, Map<String, CompiledFxml> compiled, Set<String> failed) {
+record IncrementalState(String fxmlRoot, boolean modular, List<String> classpathRoots,
+                        Map<String, CompiledFxml> compiled, Set<String> failed) {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(IncrementalState.class);
-    private static final int FORMAT_VERSION = 1;
+    private static final int FORMAT_VERSION = 2;
 
     IncrementalState {
+        classpathRoots = List.copyOf(classpathRoots);
         compiled = Map.copyOf(compiled);
         failed = Set.copyOf(failed);
     }
@@ -54,6 +60,7 @@ record IncrementalState(String fxmlRoot, boolean modular, Map<String, CompiledFx
 
             String fxmlRoot = input.readUTF();
             boolean modular = input.readBoolean();
+            List<String> classpathRoots = List.copyOf(readStrings(input));
 
             int compiledCount = input.readInt();
             Map<String, CompiledFxml> compiled = new LinkedHashMap<>();
@@ -62,11 +69,12 @@ record IncrementalState(String fxmlRoot, boolean modular, Map<String, CompiledFx
                 String canonicalClassName = input.readUTF();
                 Set<String> requiredModules = readStrings(input);
                 Set<String> includes = readStrings(input);
-                compiled.put(key, new CompiledFxml(canonicalClassName, requiredModules, includes));
+                Set<String> classDependencies = readStrings(input);
+                compiled.put(key, new CompiledFxml(canonicalClassName, requiredModules, includes, classDependencies));
             }
 
             Set<String> failed = readStrings(input);
-            return new IncrementalState(fxmlRoot, modular, compiled, failed);
+            return new IncrementalState(fxmlRoot, modular, classpathRoots, compiled, failed);
         } catch (IOException | RuntimeException exception) {
             LOGGER.info("Unable to read the incremental state from {}", stateFile, exception);
             return null;
@@ -89,6 +97,7 @@ record IncrementalState(String fxmlRoot, boolean modular, Map<String, CompiledFx
             output.writeInt(FORMAT_VERSION);
             output.writeUTF(fxmlRoot);
             output.writeBoolean(modular);
+            writeStrings(output, classpathRoots);
 
             output.writeInt(compiled.size());
             for (Map.Entry<String, CompiledFxml> entry : compiled.entrySet()) {
@@ -97,6 +106,7 @@ record IncrementalState(String fxmlRoot, boolean modular, Map<String, CompiledFx
                 output.writeUTF(compiledFxml.canonicalClassName());
                 writeStrings(output, compiledFxml.requiredModules());
                 writeStrings(output, compiledFxml.includes());
+                writeStrings(output, compiledFxml.classDependencies());
             }
 
             writeStrings(output, failed);
@@ -114,11 +124,15 @@ record IncrementalState(String fxmlRoot, boolean modular, Map<String, CompiledFx
      * @param canonicalClassName the canonical class name of the generated builder
      * @param requiredModules    the modules the generated builder requires
      * @param includes           the keys of every fxml file read through fx:include, including nested includes
+     * @param classDependencies  the binary names of the classes in classpath directories the builder depends on, see
+     *                           {@link ClassDependencyCollector}
      */
-    record CompiledFxml(String canonicalClassName, Set<String> requiredModules, Set<String> includes) {
+    record CompiledFxml(String canonicalClassName, Set<String> requiredModules, Set<String> includes,
+                        Set<String> classDependencies) {
         CompiledFxml {
             requiredModules = Set.copyOf(requiredModules);
             includes = Set.copyOf(includes);
+            classDependencies = Set.copyOf(classDependencies);
         }
     }
 }

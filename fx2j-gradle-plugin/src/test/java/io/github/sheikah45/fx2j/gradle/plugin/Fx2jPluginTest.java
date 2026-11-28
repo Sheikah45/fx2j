@@ -580,6 +580,147 @@ public class Fx2jPluginTest {
         assertFinderReferences("fxml.IntegerBuilder", "fxml.DoubleBuilder", "fxml.BadBuilder");
     }
 
+    @Test
+    public void testClassApiChangeOnlyRecompilesDependentFiles() throws IOException {
+        writeFooAndBarProject("public class Foo {}");
+        Path barBuilder = projectPath.resolve("src/fx2j/java/fx2j/builder/fxml/BarBuilder.java");
+
+        assertEquals(TaskOutcome.SUCCESS, compileFx2j().getOutcome());
+        FileTime barBuilderModified = Files.getLastModifiedTime(barBuilder);
+
+        writeProjectFile("src/main/java/com/example/Foo.java", """
+                                                               package com.example;
+                                                               public class Foo {
+                                                                   public void added() {}
+                                                               }
+                                                               """);
+
+        BuildResult result = compileFx2jRunner("--info").build();
+        assertEquals(TaskOutcome.SUCCESS, Objects.requireNonNull(result.task(":compileFx2j")).getOutcome());
+        assertTrue(result.getOutput().contains("Compiling 1 out of 2 fxml files incrementally"));
+        assertEquals(barBuilderModified, Files.getLastModifiedTime(barBuilder));
+        assertFinderReferences("fxml.FooBuilder", "fxml.BarBuilder");
+    }
+
+    private void writeFooAndBarProject(String fooClassBody) throws IOException {
+        writeProjectFile("src/main/java/com/example/Foo.java", "package com.example;\n" + fooClassBody);
+        writeProjectFile("src/main/java/com/example/Bar.java", "package com.example; public class Bar {}");
+        writeProjectFile("src/main/resources/fxml/foo.fxml", """
+                                                             <?import com.example.Foo?>
+                                                             <Foo xmlns:fx="http://javafx.com/fxml"/>
+                                                             """);
+        writeProjectFile("src/main/resources/fxml/bar.fxml", """
+                                                             <?import com.example.Bar?>
+                                                             <Bar xmlns:fx="http://javafx.com/fxml"/>
+                                                             """);
+    }
+
+    private void writeProjectFile(String relativePath, String content) throws IOException {
+        Path path = projectPath.resolve(relativePath);
+        Files.createDirectories(path.getParent());
+        Files.writeString(path, content);
+    }
+
+    @Test
+    public void testClassImplementationChangeDoesNotRecompile() throws IOException {
+        writeFooAndBarProject("public class Foo { public int value() { return 1; } }");
+
+        assertEquals(TaskOutcome.SUCCESS, compileFx2j().getOutcome());
+        writeProjectFile("src/main/java/com/example/Foo.java",
+                         "package com.example; public class Foo { public int value() { return 2; } }");
+
+        assertEquals(TaskOutcome.UP_TO_DATE, compileFx2j().getOutcome());
+    }
+
+    @Test
+    public void testSuperclassApiChangeRecompilesSubclassUsers() throws IOException {
+        writeProjectFile("src/main/java/com/example/Base.java", "package com.example; public class Base {}");
+        writeFooAndBarProject("public class Foo extends Base {}");
+        Path barBuilder = projectPath.resolve("src/fx2j/java/fx2j/builder/fxml/BarBuilder.java");
+
+        assertEquals(TaskOutcome.SUCCESS, compileFx2j().getOutcome());
+        FileTime barBuilderModified = Files.getLastModifiedTime(barBuilder);
+
+        writeProjectFile("src/main/java/com/example/Base.java",
+                         "package com.example; public class Base { public void added() {} }");
+
+        BuildResult result = compileFx2jRunner("--info").build();
+        assertTrue(result.getOutput().contains("Compiling 1 out of 2 fxml files incrementally"));
+        assertEquals(barBuilderModified, Files.getLastModifiedTime(barBuilder));
+    }
+
+    @Test
+    public void testPropertyTypeChangeRecompilesUsers() throws IOException {
+        writeProjectFile("src/main/java/com/example/Shade.java",
+                         "package com.example; public enum Shade { LIGHT }");
+        writeFooAndBarProject("""
+                              public class Foo {
+                                  private Shade shade;
+                                  public Shade getShade() { return shade; }
+                                  public void setShade(Shade shade) { this.shade = shade; }
+                              }
+                              """);
+        writeProjectFile("src/main/resources/fxml/foo.fxml", """
+                                                             <?import com.example.Foo?>
+                                                             <Foo xmlns:fx="http://javafx.com/fxml" shade="LIGHT"/>
+                                                             """);
+        Path fooBuilder = projectPath.resolve("src/fx2j/java/fx2j/builder/fxml/FooBuilder.java");
+
+        assertEquals(TaskOutcome.SUCCESS, compileFx2j().getOutcome());
+        assertTrue(Files.readString(fooBuilder).contains("LIGHT"));
+
+        writeProjectFile("src/main/java/com/example/Shade.java",
+                         "package com.example; public enum Shade { DARK, LIGHT }");
+
+        BuildResult result = compileFx2jRunner("--info").build();
+        assertTrue(result.getOutput().contains("Compiling 1 out of 2 fxml files incrementally"));
+    }
+
+    @Test
+    public void testUnrelatedClassChangeRecompilesNothing() throws IOException {
+        writeFooAndBarProject("public class Foo {}");
+
+        assertEquals(TaskOutcome.SUCCESS, compileFx2j().getOutcome());
+        writeProjectFile("src/main/java/com/example/Unused.java", "package com.example; public class Unused {}");
+
+        BuildResult result = compileFx2jRunner("--info").build();
+        assertEquals(TaskOutcome.SUCCESS, Objects.requireNonNull(result.task(":compileFx2j")).getOutcome());
+        assertTrue(result.getOutput().contains("Compiling 0 out of 2 fxml files incrementally"));
+    }
+
+    @Test
+    public void testAddedClassThatChangesNameResolutionRecompilesUsers() throws IOException {
+        writeFooAndBarProject("public class Foo {}");
+        // The wildcard import means `Foo` is first looked up in the unnamed package
+        writeProjectFile("src/main/resources/fxml/foo.fxml", """
+                                                             <?import com.example.*?>
+                                                             <Foo xmlns:fx="http://javafx.com/fxml"/>
+                                                             """);
+
+        assertEquals(TaskOutcome.SUCCESS, compileFx2j().getOutcome());
+        writeProjectFile("src/main/java/Foo.java", "public class Foo {}");
+
+        BuildResult result = compileFx2jRunner("--info").build();
+        assertTrue(result.getOutput().contains("Compiling 1 out of 2 fxml files incrementally"));
+    }
+
+    @Test
+    public void testClasspathEntriesChangeRecompilesAllFiles() throws IOException {
+        writeFooAndBarProject("public class Foo {}");
+
+        assertEquals(TaskOutcome.SUCCESS, compileFx2j().getOutcome());
+        writeProjectFile("extra/com/example/Extra.class", "not a real class");
+        Files.writeString(buildGradlePath, """
+                                            dependencies {
+                                                implementation files('extra')
+                                            }
+                                           """, StandardOpenOption.APPEND);
+
+        BuildResult result = compileFx2jRunner("--info").build();
+        assertTrue(result.getOutput().contains("The classpath entries changed, compiling all fxml files"));
+        assertTrue(result.getOutput().contains("Compiling all 2 fxml files"));
+    }
+
     private void useStrictNonModular() throws IOException {
         // Without named modules on the classpath the modular class loader fails, which strict mode reports as an error
         Files.writeString(buildGradlePath, """

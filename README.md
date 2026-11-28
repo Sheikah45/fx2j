@@ -88,9 +88,11 @@ It adds the compileFx2j task which is responsible for using the compiled output 
 builder source files. The fx2jClasses task compiles those source files into byte code and the fx2jJar task packages them
 into the jar that the plugin adds as a runtimeOnly dependency to your application
 
-The compileFx2j task is incremental. When only fxml files change, it regenerates the builders for the changed files
-and for the files that include them through fx:include. Changes to the classpath or to the plugin configuration
-regenerate every builder.
+The compileFx2j task is incremental. When fxml files change, it regenerates the builders for the changed files and for
+the files that include them through fx:include. When the API of classes compiled in the project changes, it only
+regenerates the builders of the fxml files that used those classes, directly or through their supertypes and member
+signatures. Changes to jars on the classpath, to the classpath entries or to the plugin configuration regenerate every
+builder.
 
 The following additional configuration is available for the plugin
 

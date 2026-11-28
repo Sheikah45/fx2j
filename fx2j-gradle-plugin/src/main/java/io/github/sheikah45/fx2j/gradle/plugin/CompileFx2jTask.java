@@ -66,9 +66,10 @@ import java.util.stream.Stream;
  * Generates a builder class for every fxml file, plus the Fx2jBuilderFinder, ServiceProvider file and module-info
  * that tie them together.
  * <p>
- * The task is incremental. When only fxml files changed, it reprocesses the changed files and the files that include
- * them through fx:include, and regenerates the shared files from what it recorded about the unchanged builders. Any
- * other change (classpath, settings or output) recompiles every fxml file.
+ * The task is incremental. It reprocesses the changed fxml files, the files that include them through fx:include, and
+ * the files that depend on classes in classpath directories whose API changed, then regenerates the shared files from
+ * what it recorded about the unchanged builders. Any other change (jars or entries on the classpath, settings or
+ * outputs) recompiles every fxml file.
  */
 @CacheableTask
 public abstract class CompileFx2jTask extends DefaultTask {
@@ -127,16 +128,26 @@ public abstract class CompileFx2jTask extends DefaultTask {
         Path fxmlRoot = toRealPath(fxmlResourceDirectory);
         Path stateFile = getIncrementalStateFile().get().getAsFile().toPath();
 
-        IncrementalState previousState = readPreviousState(inputChanges, stateFile, fxmlRoot);
+        List<File> classpathRoots = List.copyOf(getClassPathFiles().getFiles());
+        List<String> classpathRootPaths = classpathRoots.stream().map(File::getAbsolutePath).toList();
+
+        IncrementalState previousState = readPreviousState(inputChanges, stateFile, fxmlRoot, classpathRootPaths);
 
         Map<String, File> fxmlFiles = new LinkedHashMap<>();
         for (File file : getFxmlFiles().getFiles()) {
             fxmlFiles.put(toKey(fxmlRoot, file.toPath()), file);
         }
 
-        Set<String> keysToProcess = previousState == null ?
-                                    fxmlFiles.keySet() :
-                                    findKeysToProcess(inputChanges, previousState, fxmlRoot, fxmlFiles.keySet());
+        Set<String> keysToProcess = fxmlFiles.keySet();
+        if (previousState != null) {
+            Set<String> changedClasses = findChangedClasses(inputChanges, classpathRoots);
+            if (changedClasses == null) {
+                previousState = null;
+            } else {
+                keysToProcess = findKeysToProcess(inputChanges, previousState, fxmlRoot, fxmlFiles.keySet(),
+                                                  changedClasses);
+            }
+        }
 
         boolean strict = getStrict().get();
         String rootPackage = getFxmlBuilderPackage().get();
@@ -169,6 +180,8 @@ public abstract class CompileFx2jTask extends DefaultTask {
                             fxmlFiles.size());
             }
 
+            ClassDependencyCollector dependencyCollector = new ClassDependencyCollector(
+                    classpathRoots.stream().filter(File::isDirectory).map(File::toPath).toList());
             for (String key : keysToProcess) {
                 File file = fxmlFiles.get(key);
                 try {
@@ -179,8 +192,12 @@ public abstract class CompileFx2jTask extends DefaultTask {
                                                     .stream()
                                                     .map(includedFile -> toKey(fxmlRoot, includedFile))
                                                     .collect(Collectors.toSet());
+                    // Collected while the class loader is open, since reflecting on the classes can load more classes
+                    Set<String> classDependencies = dependencyCollector.collect(processor.getReferencedClasses(),
+                                                                                processor.getLookedUpClassNames());
                     newlyCompiled.put(key, new CompiledFxml(processor.getCanonicalClassName(),
-                                                            processor.getRequiredModules(), includes));
+                                                            processor.getRequiredModules(), includes,
+                                                            classDependencies));
 
                     LOGGER.debug("Compiled {}", file);
                 } catch (Exception exception) {
@@ -252,7 +269,7 @@ public abstract class CompileFx2jTask extends DefaultTask {
             new Fx2jProcessor(rootPackage, builderInfos, modular).writeSourceFiles(sourcePath, resourceDirectory);
         }
 
-        new IncrementalState(fxmlRoot.toString(), modular, compiled, failed).write(stateFile);
+        new IncrementalState(fxmlRoot.toString(), modular, classpathRootPaths, compiled, failed).write(stateFile);
     }
 
     private static Path toRealPath(Path path) {
@@ -271,7 +288,16 @@ public abstract class CompileFx2jTask extends DefaultTask {
     @LocalState
     public abstract RegularFileProperty getIncrementalStateFile();
 
-    private static IncrementalState readPreviousState(InputChanges inputChanges, Path stateFile, Path fxmlRoot) {
+    /**
+     * Classpath used to resolve the types referenced from the fxml files. Changes to classes in directories only
+     * reprocess the fxml files that depend on them, any other change reprocesses every fxml file.
+     */
+    @CompileClasspath
+    @Incremental
+    public abstract ConfigurableFileCollection getClassPathFiles();
+
+    private static IncrementalState readPreviousState(InputChanges inputChanges, Path stateFile, Path fxmlRoot,
+                                                      List<String> classpathRootPaths) {
         if (!inputChanges.isIncremental()) {
             return null;
         }
@@ -287,14 +313,13 @@ public abstract class CompileFx2jTask extends DefaultTask {
             return null;
         }
 
+        if (!previousState.classpathRoots().equals(classpathRootPaths)) {
+            LOGGER.info("The classpath entries changed, compiling all fxml files");
+            return null;
+        }
+
         return previousState;
     }
-
-    /**
-     * Classpath used to resolve the types referenced from the fxml files.
-     */
-    @CompileClasspath
-    public abstract ConfigurableFileCollection getClassPathFiles();
 
     @OutputDirectory
     public abstract DirectoryProperty getSourceOutputDirectory();
@@ -322,8 +347,48 @@ public abstract class CompileFx2jTask extends DefaultTask {
     @OutputDirectory
     public abstract DirectoryProperty getGeneratedResourceDirectory();
 
+    /**
+     * Determines the classes in classpath directories whose API changed. Gradle only reports the class files whose ABI
+     * changed, since the classpath is a {@link CompileClasspath}.
+     *
+     * @return the binary names of the changed classes, or null if every fxml file has to be recompiled
+     */
+    private Set<String> findChangedClasses(InputChanges inputChanges, List<File> classpathRoots) {
+        Set<String> changedClasses = new HashSet<>();
+        for (FileChange change : inputChanges.getFileChanges(getClassPathFiles())) {
+            if (change.getFileType() == FileType.DIRECTORY) {
+                continue;
+            }
+
+            if (classpathRoots.contains(change.getFile())) {
+                LOGGER.info("Classpath entry {} changed, compiling all fxml files", change.getFile());
+                return null;
+            }
+
+            String normalizedPath = change.getNormalizedPath().replace('\\', '/');
+            if (!normalizedPath.endsWith(".class")) {
+                continue;
+            }
+
+            String className = normalizedPath.substring(0, normalizedPath.length() - ".class".length())
+                                             .replace('/', '.');
+            if (className.equals("module-info") || className.endsWith(".module-info")) {
+                LOGGER.info("Module descriptor {} changed, compiling all fxml files", change.getFile());
+                return null;
+            }
+
+            changedClasses.add(className);
+        }
+
+        if (!changedClasses.isEmpty()) {
+            LOGGER.info("{} classes changed on the classpath", changedClasses.size());
+            LOGGER.debug("Changed classes: {}", changedClasses);
+        }
+        return changedClasses;
+    }
+
     private Set<String> findKeysToProcess(InputChanges inputChanges, IncrementalState previousState, Path fxmlRoot,
-                                          Set<String> fxmlKeys) {
+                                          Set<String> fxmlKeys, Set<String> changedClasses) {
         Set<String> changedKeys = new HashSet<>();
         Stream.concat(fileChanges(inputChanges, getFxmlFiles()), fileChanges(inputChanges, getIncludableFxmlFiles()))
               .filter(change -> change.getFileType() == FileType.FILE ||
@@ -336,11 +401,22 @@ public abstract class CompileFx2jTask extends DefaultTask {
             CompiledFxml previouslyCompiled = previousState.compiled().get(key);
             // Files without a previous result are new, or failed and have no recorded includes, so they are retried
             if (previouslyCompiled == null || changedKeys.contains(key) ||
-                previouslyCompiled.includes().stream().anyMatch(changedKeys::contains)) {
+                previouslyCompiled.includes().stream().anyMatch(changedKeys::contains) ||
+                dependsOnChangedClass(previouslyCompiled, changedClasses)) {
                 keysToProcess.add(key);
             }
         }
         return keysToProcess;
+    }
+
+    private static boolean dependsOnChangedClass(CompiledFxml compiledFxml, Set<String> changedClasses) {
+        if (changedClasses.isEmpty()) {
+            return false;
+        }
+
+        Set<String> classDependencies = compiledFxml.classDependencies();
+        return classDependencies.contains(ClassDependencyCollector.ANY_CLASS) ||
+               changedClasses.stream().anyMatch(classDependencies::contains);
     }
 
     private static void deleteContents(Path directory) throws IOException {

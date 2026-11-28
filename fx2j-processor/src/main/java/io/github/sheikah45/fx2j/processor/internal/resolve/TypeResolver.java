@@ -9,6 +9,7 @@ import java.lang.reflect.WildcardType;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -22,6 +23,7 @@ public class TypeResolver {
     private final Set<String> importPrefixes = new HashSet<>();
     private final Map<String, Class<?>> resolvedClassesMap = new HashMap<>();
     private final Map<Type, Class<?>> resolvedClassMap = new HashMap<>();
+    private final Set<String> lookedUpClassNames = new LinkedHashSet<>();
 
     TypeResolver(Set<String> imports, ClassLoader classLoader) {
         this.classLoader = classLoader;
@@ -54,27 +56,34 @@ public class TypeResolver {
     }
 
     private Class<?> resolveWithoutCache(String typeName) {
-        try {
-            return Class.forName(typeName, false, classLoader);
-        } catch (ClassNotFoundException ignored) {
+        Class<?> clazz = findClass(typeName);
+        if (clazz != null) {
+            return clazz;
         }
 
         for (String importPrefix : importPrefixes) {
-            String fullName = importPrefix + "." + typeName;
-            try {
-                return Class.forName(fullName, false, classLoader);
-            } catch (ClassNotFoundException ignored) {
+            clazz = findClass(importPrefix + "." + typeName);
+            if (clazz != null) {
+                return clazz;
             }
         }
 
         String subclassName = typeName;
-        Class<?> clazz = null;
         while (clazz == null && subclassName.contains(".")) {
             subclassName = StringUtils.replaceLast(subclassName, ".", "$");
             clazz = resolveWithoutCache(subclassName);
         }
 
         return clazz;
+    }
+
+    private Class<?> findClass(String className) {
+        lookedUpClassNames.add(className);
+        try {
+            return Class.forName(className, false, classLoader);
+        } catch (ClassNotFoundException ignored) {
+            return null;
+        }
     }
 
     public Class<?> unwrapType(Type type) {
@@ -170,6 +179,27 @@ public class TypeResolver {
 
     public ClassLoader getClassLoader() {
         return classLoader;
+    }
+
+    /**
+     * Returns every class that was resolved, either by name or from a reflected type.
+     *
+     * @return the resolved classes
+     */
+    public Set<Class<?>> getResolvedClasses() {
+        Set<Class<?>> classes = new HashSet<>(resolvedClassesMap.values());
+        classes.addAll(resolvedClassMap.values());
+        return classes;
+    }
+
+    /**
+     * Returns every class name that was looked up while resolving names, including the ones that were not found.
+     * Adding or removing a class with one of these names can change what a name resolves to.
+     *
+     * @return the binary names of the looked up classes
+     */
+    public Set<String> getLookedUpClassNames() {
+        return Set.copyOf(lookedUpClassNames);
     }
 
     public Set<String> getResolvedModules() {
