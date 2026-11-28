@@ -15,15 +15,15 @@ dependencies {
 }
 
 gradlePlugin {
-    website.set(properties["project_website"].toString())
-    vcsUrl.set(properties["project_vcs"].toString())
+    website.set(providers.gradleProperty("project_website"))
+    vcsUrl.set(providers.gradleProperty("project_vcs"))
 
     plugins {
         create("fx2jPlugin") {
             id = "io.github.sheikah45.fx2j"
             implementationClass = "io.github.sheikah45.fx2j.gradle.plugin.Fx2jPlugin"
-            displayName = properties["project_display_name"].toString()
-            description = properties["project_description"].toString()
+            displayName = providers.gradleProperty("project_display_name").orNull
+            description = providers.gradleProperty("project_description").orNull
             tags.set(listOf("fx2j", "javafx", "fxml", "aot"))
         }
     }
@@ -43,14 +43,14 @@ afterEvaluate {
     publishing.publications {
         this.named<MavenPublication>("fx2jPluginPluginMarkerMaven").configure {
             this.pom {
-                url.set(project.properties["project_website"].toString())
+                url.set(providers.gradleProperty("project_website"))
                 issueManagement {
                     system.set("GitHub")
-                    url.set(project.properties["project_issues"].toString())
+                    url.set(providers.gradleProperty("project_issues"))
                 }
                 scm {
-                    url.set(project.properties["project_website"].toString())
-                    connection.set("scm:git:${project.properties["project_vcs"].toString()}")
+                    url.set(providers.gradleProperty("project_website"))
+                    connection.set(providers.gradleProperty("project_vcs").map { "scm:git:$it" })
                     developerConnection.set("scm:git:git@github.com:sheikah45/fx2j.git")
                 }
                 licenses {
