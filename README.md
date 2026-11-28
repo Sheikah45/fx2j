@@ -88,6 +88,13 @@ It adds the compileFx2j task which is responsible for using the compiled output 
 builder source files. The fx2jClasses task compiles those source files into byte code and the fx2jJar task packages them
 into the jar that the plugin adds as a runtimeOnly dependency to your application
 
+The compileFx2j task is incremental. When fxml files change, it regenerates the builders for the changed files and for
+the files that include them through fx:include. When the API of classes compiled in the project changes, it only
+regenerates the builders of the fxml files that used those classes, directly or through their supertypes and member
+signatures. Changes to jars on the classpath, to the classpath entries or to the plugin configuration regenerate every
+builder. Run `gradle compileFx2j --rerun` to regenerate every builder once, or set `forceFullCompile = true` to always
+do so.
+
 The following additional configuration is available for the plugin
 
 ```kotlin
@@ -103,5 +110,7 @@ fx2j {
         false // Indicates if fx2j builder compilation errors should fail the build. Defaults to false so only a warning is produced
     modularizeIfPossible =
         true // Attempt to create the jar as a module. This may fail if any non module jars are on the module path
+    forceFullCompile =
+        false // Regenerate every builder whenever compileFx2j runs, instead of only the builders affected by a change
 }
 ```

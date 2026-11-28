@@ -27,6 +27,7 @@ import javax.lang.model.element.Modifier;
 import javax.tools.JavaFileObject;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.HashSet;
 import java.util.List;
 import java.util.ResourceBundle;
 import java.util.Set;
@@ -54,6 +55,8 @@ public class FxmlProcessor {
     private final String canonicalClassName;
     private final ObjectNodeCode objectNodeCode;
     private final Class<?> rootClass;
+    private final Set<Path> includedFiles;
+    private final List<FxmlProcessor> includedProcessors;
 
     /**
      * FxmlProcessor is responsible for processing an FXML file and generating the corresponding Java code.
@@ -98,9 +101,12 @@ public class FxmlProcessor {
                                         .orElse(Object.class);
 
         Path absoluteResourceRootPath = resourceRootPath.toAbsolutePath();
-        objectNodeCode = new ObjectNodeProcessor(fxmlComponents.rootNode(), controllerClass, resolverContainer,
-                                                 absoluteFilePath, absoluteResourceRootPath,
-                                                 this.rootPackage).getNodeCode();
+        ObjectNodeProcessor objectNodeProcessor = new ObjectNodeProcessor(fxmlComponents.rootNode(), controllerClass,
+                                                                          resolverContainer, absoluteFilePath,
+                                                                          absoluteResourceRootPath, this.rootPackage);
+        objectNodeCode = objectNodeProcessor.getNodeCode();
+        includedFiles = objectNodeProcessor.getIncludedFiles();
+        includedProcessors = objectNodeProcessor.getIncludedProcessors();
         rootClass = typeResolver.wrapType(objectNodeCode.nodeClass());
 
         relativeFilePath = absoluteResourceRootPath.relativize(absoluteFilePath);
@@ -281,6 +287,54 @@ public class FxmlProcessor {
      */
     public Class<?> getControllerClass() {
         return controllerClass;
+    }
+
+    /**
+     * Returns the fxml files that were read through fx:include while processing this file, including nested
+     * includes. The generated code depends on these files, so it is stale whenever one of them changes.
+     *
+     * @return The absolute, normalized paths of the included fxml files.
+     */
+    public Set<Path> getIncludedFiles() {
+        return includedFiles;
+    }
+
+    /**
+     * Returns the classes the generated code was derived from, including the ones of included fxml files. The
+     * generated code depends on the API of these classes and of the types that API exposes, so it is stale whenever
+     * one of them changes.
+     *
+     * @return The referenced classes.
+     */
+    public Set<Class<?>> getReferencedClasses() {
+        Set<Class<?>> classes = new HashSet<>(typeResolver.getResolvedClasses());
+        classes.add(controllerClass);
+        classes.add(rootClass);
+        includedProcessors.forEach(includedProcessor -> classes.addAll(includedProcessor.getReferencedClasses()));
+        return Set.copyOf(classes);
+    }
+
+    /**
+     * Returns every class name that was looked up while resolving the names in this file and the included fxml
+     * files, including the names that were not found. Adding or removing a class with one of these names can change
+     * what a name resolves to, so the generated code is stale whenever that happens.
+     *
+     * @return The binary names of the looked up classes.
+     */
+    public Set<String> getLookedUpClassNames() {
+        Set<String> classNames = new HashSet<>(typeResolver.getLookedUpClassNames());
+        includedProcessors.forEach(includedProcessor -> classNames.addAll(includedProcessor.getLookedUpClassNames()));
+        return Set.copyOf(classNames);
+    }
+
+    /**
+     * Returns the information about the generated builder that is needed to generate the Fx2jBuilderFinder and the
+     * module-info.
+     *
+     * @return The builder information of this processor.
+     */
+    public FxmlBuilderInfo getBuilderInfo() {
+        return new FxmlBuilderInfo(relativeFilePath, canonicalClassName, getRequiredModules());
     }
 
     /**

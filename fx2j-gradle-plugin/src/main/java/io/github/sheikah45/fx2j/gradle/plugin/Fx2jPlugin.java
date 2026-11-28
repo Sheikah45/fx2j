@@ -34,6 +34,7 @@ public class Fx2jPlugin implements Plugin<Project> {
         extension.getBasePackage().convention("fx2j.builder");
         extension.getStrict().convention(false);
         extension.getModularizeIfPossible().convention(true);
+        extension.getForceFullCompile().convention(false);
         extension.getExcludes().convention(Set.of());
         extension.getIncludes().convention(Set.of());
         project.getPluginManager().withPlugin("java", javaPlugin -> configureJavaProject(project, extension));
@@ -85,6 +86,7 @@ public class Fx2jPlugin implements Plugin<Project> {
             task.getIncludes().set(extension.getIncludes());
             task.getStrict().set(extension.getStrict());
             task.getModularizeIfPossible().set(extension.getModularizeIfPossible());
+            task.getForceFullCompile().set(extension.getForceFullCompile());
 
             task.getFxmlBuilderPackage().set(extension.getBasePackage());
 
@@ -99,6 +101,8 @@ public class Fx2jPlugin implements Plugin<Project> {
                 .set(layout.dir(fx2jSourceSet.map(sourceSet -> singleSourceDirectory(sourceSet.getJava()))));
             task.getGeneratedResourceDirectory()
                 .set(layout.dir(fx2jSourceSet.map(sourceSet -> singleSourceDirectory(sourceSet.getResources()))));
+            task.getIncrementalStateFile()
+                .set(layout.getBuildDirectory().file("fx2j/" + task.getName() + "/incremental-state.bin"));
         });
 
         TaskProvider<Jar> fx2jJarTask = tasks.register(fx2jSourceSet.map(SourceSet::getJarTaskName)

@@ -21,6 +21,7 @@ import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -45,6 +46,7 @@ public class Fx2jProcessor {
                                                                                          SUPPLIER_TYPE_NAME);
 
     private final List<FxmlProcessor> fxmlProcessors;
+    private final List<FxmlBuilderInfo> builderInfos;
     private final JavaFile builderFinderJavaFile;
     private final String builderFinderCanonicalClassName;
     private final String rootPackage;
@@ -58,10 +60,26 @@ public class Fx2jProcessor {
      * @throws IllegalArgumentException if no root package is detected or multiple processor root packages are detected
      */
     public Fx2jProcessor(List<FxmlProcessor> fxmlProcessors, boolean modular) {
-        this.fxmlProcessors = List.copyOf(fxmlProcessors);
-        this.modular = modular;
+        this(determineRootPackage(fxmlProcessors), List.copyOf(fxmlProcessors),
+             fxmlProcessors.stream().map(FxmlProcessor::getBuilderInfo).toList(), modular);
+    }
 
-        List<String> rootPackages = this.fxmlProcessors.stream().map(FxmlProcessor::getRootPackage).distinct().toList();
+    private Fx2jProcessor(String rootPackage, List<FxmlProcessor> fxmlProcessors,
+                          Collection<FxmlBuilderInfo> builderInfos, boolean modular) {
+        this.rootPackage = rootPackage;
+        this.fxmlProcessors = fxmlProcessors;
+        // Sorted so the generated files do not depend on the order the fxml files were processed in
+        this.builderInfos = builderInfos.stream()
+                                        .sorted(Comparator.comparing(
+                                                info -> info.relativeFilePath().toString().replace("\\", "/")))
+                                        .toList();
+        this.modular = modular;
+        builderFinderJavaFile = JavaFile.builder(this.rootPackage, buildBuilderFinderTypeSpec()).build();
+        builderFinderCanonicalClassName = JavaFileUtils.getCanonicalClassName(builderFinderJavaFile);
+    }
+
+    private static String determineRootPackage(List<FxmlProcessor> fxmlProcessors) {
+        List<String> rootPackages = fxmlProcessors.stream().map(FxmlProcessor::getRootPackage).distinct().toList();
 
         if (rootPackages.isEmpty()) {
             throw new IllegalArgumentException("No root package detected");
@@ -71,9 +89,20 @@ public class Fx2jProcessor {
             throw new IllegalArgumentException("Multiple processor root packages detected: %s".formatted(rootPackages));
         }
 
-        this.rootPackage = rootPackages.getFirst();
-        builderFinderJavaFile = JavaFile.builder(this.rootPackage, buildBuilderFinderTypeSpec()).build();
-        builderFinderCanonicalClassName = JavaFileUtils.getCanonicalClassName(builderFinderJavaFile);
+        return rootPackages.getFirst();
+    }
+
+    /**
+     * Constructs a new Fx2jProcessor object that only generates the Fx2jBuilderFinder, ServiceProvider file and
+     * module-info.java for builders that have already been generated. This avoids reprocessing fxml files whose
+     * builders are unchanged.
+     *
+     * @param rootPackage  the root package the builders were generated in
+     * @param builderInfos the information about every builder the Fx2jBuilderFinder should be able to find
+     * @param modular      a boolean flag indicating whether the Fx2jProcessor should produce a module-info.java
+     */
+    public Fx2jProcessor(String rootPackage, Collection<FxmlBuilderInfo> builderInfos, boolean modular) {
+        this(rootPackage, List.of(), builderInfos, modular);
     }
 
     private TypeSpec buildBuilderFinderTypeSpec() {
@@ -87,16 +116,15 @@ public class Fx2jProcessor {
     }
 
     private FieldSpec buildLookupFieldSpec() {
-        int hashMapSize = (int) Math.ceil(fxmlProcessors.size() / .75);
         return FieldSpec.builder(MAP_TYPE_NAME, "BUILDER_PATH_MAP", Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
-                        .initializer("new $T<>($L, $Lf)", HashMap.class, hashMapSize, .75)
+                        .initializer("$T.newHashMap($L)", HashMap.class, builderInfos.size())
                         .build();
     }
 
     private CodeBlock buildInitializationCodeBlock() {
-        return fxmlProcessors.stream().map(fxmlProcessor -> {
-            String urlPath = fxmlProcessor.getRelativeFilePath().toString().replace("\\", "/");
-            ClassName builderType = ClassName.bestGuess(fxmlProcessor.getCanonicalClassName());
+        return builderInfos.stream().map(builderInfo -> {
+            String urlPath = builderInfo.relativeFilePath().toString().replace("\\", "/");
+            ClassName builderType = ClassName.bestGuess(builderInfo.canonicalClassName());
             return CodeBlock.builder().addStatement("BUILDER_PATH_MAP.put($S, $T::new)", urlPath, builderType).build();
         }).collect(CodeBlock.joining(""));
     }
@@ -156,18 +184,19 @@ public class Fx2jProcessor {
     }
 
     private String getModuleInfoContent() {
-        String moduleRequires = fxmlProcessors.stream()
-                                              .map(FxmlProcessor::getRequiredModules)
-                                              .flatMap(Collection::stream)
-                                              .distinct()
-                                              .map(module -> "requires " + module + ";")
-                                              .collect(Collectors.joining("\n"));
+        String moduleRequires = builderInfos.stream()
+                                            .map(FxmlBuilderInfo::requiredModules)
+                                            .flatMap(Collection::stream)
+                                            .distinct()
+                                            .sorted()
+                                            .map(module -> "requires " + module + ";")
+                                            .collect(Collectors.joining("\n"));
 
         return """
                module %s {
                    requires io.github.sheikah45.fx2j.api;
                %s
-                              
+               
                    provides %s with %s;
                }
                """.formatted(rootPackage, moduleRequires.indent(4), Fx2jBuilderFinder.class.getCanonicalName(),
