@@ -10,7 +10,7 @@ plugins {
 group = "io.github.sheikah45.fx2j"
 
 dependencies {
-    implementation(project(":fx2j-processor"))
+    implementation(project(":fx2j-compiler"))
     implementation(gradleApi())
 }
 

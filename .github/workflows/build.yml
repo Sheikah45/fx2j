@@ -27,8 +27,10 @@ jobs:
       with:
         java-version: '21'
         distribution: 'temurin'
-    - name: Setup with Gradle
-      uses: gradle/gradle-build-action@v2.6.0
+    - name: Setup Gradle
+      # Saves and restores the Gradle user home, including the local build cache that gradle.properties
+      # enables, so unchanged tasks are taken from the cache. Only builds of the default branch write to it.
+      uses: gradle/actions/setup-gradle@v6
 
     - name: Grant execute permission for gradlew
       run: chmod +x gradlew

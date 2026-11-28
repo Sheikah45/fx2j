@@ -1,7 +1,4 @@
-package io.github.sheikah45.fx2j.gradle.plugin;
-
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+package io.github.sheikah45.fx2j.compiler;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
@@ -38,14 +35,14 @@ final class ClassDependencyCollector {
      */
     static final String ANY_CLASS = "*";
 
-    private static final Logger LOGGER = LoggerFactory.getLogger(ClassDependencyCollector.class);
-
     private final List<Path> classDirectories;
+    private final Fx2jLogger logger;
     private final Map<String, Boolean> inClassDirectoryCache = new HashMap<>();
     private final Map<Class<?>, Set<Class<?>>> directDependencyCache = new HashMap<>();
 
-    ClassDependencyCollector(List<Path> classDirectories) {
+    ClassDependencyCollector(List<Path> classDirectories, Fx2jLogger logger) {
         this.classDirectories = List.copyOf(classDirectories);
+        this.logger = logger;
     }
 
     private static Class<?> elementClass(Class<?> clazz) {
@@ -109,7 +106,7 @@ final class ClassDependencyCollector {
                 queue.addAll(directDependencies(clazz));
             }
         } catch (LinkageError | RuntimeException exception) {
-            LOGGER.info("Unable to determine the class dependencies, assuming any class change affects the file",
+            logger.info("Unable to determine the class dependencies, assuming any class change affects the file",
                         exception);
             return Set.of(ANY_CLASS);
         }
