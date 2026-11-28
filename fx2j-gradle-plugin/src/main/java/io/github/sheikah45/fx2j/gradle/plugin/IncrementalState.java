@@ -23,7 +23,7 @@ import java.util.Set;
  *
  * @param fxmlRoot the absolute fxml resource root the keys are relative to
  * @param modular  whether the class loader was modular, which decides the required modules and the module-info
- * @param compiled the fxml files that were compiled successfully, by key
+ * @param compiled the fxml files whose generated builders are on disk, by key
  * @param failed   the keys of the fxml files that failed to compile
  */
 record IncrementalState(String fxmlRoot, boolean modular, Map<String, CompiledFxml> compiled, Set<String> failed) {

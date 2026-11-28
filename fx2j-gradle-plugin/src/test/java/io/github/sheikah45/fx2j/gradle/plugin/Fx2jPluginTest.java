@@ -557,6 +557,62 @@ public class Fx2jPluginTest {
         assertTrue(Files.readString(parentBuilder).contains("Button button0 ="));
     }
 
+    @Test
+    public void testFixedFailureIsCompiledIncrementally() throws IOException {
+        useStrictNonModular();
+        copyResourcesToProject("main", "/fxml/integer.fxml", "/fxml/double.fxml");
+        Path doubleBuilder = projectPath.resolve("src/fx2j/java/fx2j/builder/fxml/DoubleBuilder.java");
+
+        assertEquals(TaskOutcome.SUCCESS, compileFx2j().getOutcome());
+        FileTime doubleBuilderModified = Files.getLastModifiedTime(doubleBuilder);
+
+        copyResourcesToProject("main", "/fxml/bad.fxml");
+        BuildResult failedResult = compileFx2jRunner().buildAndFail();
+        assertEquals(TaskOutcome.FAILED, Objects.requireNonNull(failedResult.task(":compileFx2j")).getOutcome());
+
+        replaceInProjectResource("main", "fxml/bad.fxml", "fx:value=\"a\"", "fx:value=\"2\"");
+
+        BuildResult result = compileFx2jRunner("--info").build();
+        assertEquals(TaskOutcome.SUCCESS, Objects.requireNonNull(result.task(":compileFx2j")).getOutcome());
+        assertTrue(result.getOutput().contains("Compiling 1 out of 3 fxml files incrementally"));
+        assertTrue(Files.exists(projectPath.resolve("src/fx2j/java/fx2j/builder/fxml/BadBuilder.java")));
+        assertEquals(doubleBuilderModified, Files.getLastModifiedTime(doubleBuilder));
+        assertFinderReferences("fxml.IntegerBuilder", "fxml.DoubleBuilder", "fxml.BadBuilder");
+    }
+
+    private void useStrictNonModular() throws IOException {
+        // Without named modules on the classpath the modular class loader fails, which strict mode reports as an error
+        Files.writeString(buildGradlePath, """
+                                            fx2j {
+                                                strict = true
+                                                modularizeIfPossible = false
+                                            }
+                                           """, StandardOpenOption.APPEND);
+    }
+
+    @Test
+    public void testFailedExecutionLeavesOutputsUntouched() throws IOException {
+        useStrictNonModular();
+        copyResourcesToProject("main", "/fxml/integer.fxml", "/fxml/double.fxml");
+        Path integerBuilder = projectPath.resolve("src/fx2j/java/fx2j/builder/fxml/IntegerBuilder.java");
+        Path doubleBuilder = projectPath.resolve("src/fx2j/java/fx2j/builder/fxml/DoubleBuilder.java");
+
+        assertEquals(TaskOutcome.SUCCESS, compileFx2j().getOutcome());
+        FileTime integerBuilderModified = Files.getLastModifiedTime(integerBuilder);
+        FileTime doubleBuilderModified = Files.getLastModifiedTime(doubleBuilder);
+
+        replaceInProjectResource("main", "fxml/integer.fxml", "fx:value=\"0\"", "fx:value=\"a\"");
+        BuildResult failedResult = compileFx2jRunner().buildAndFail();
+        assertEquals(TaskOutcome.FAILED, Objects.requireNonNull(failedResult.task(":compileFx2j")).getOutcome());
+        assertEquals(integerBuilderModified, Files.getLastModifiedTime(integerBuilder));
+        assertEquals(doubleBuilderModified, Files.getLastModifiedTime(doubleBuilder));
+
+        // Gradle discards a failed execution that left the outputs unchanged, so restoring the last successful
+        // content makes the task up-to-date again
+        replaceInProjectResource("main", "fxml/integer.fxml", "fx:value=\"a\"", "fx:value=\"0\"");
+        assertEquals(TaskOutcome.UP_TO_DATE, compileFx2j().getOutcome());
+    }
+
     private void useJavaFxControls() throws IOException {
         Files.writeString(buildGradlePath, """
                                             repositories {

@@ -128,8 +128,6 @@ public abstract class CompileFx2jTask extends DefaultTask {
         Path stateFile = getIncrementalStateFile().get().getAsFile().toPath();
 
         IncrementalState previousState = readPreviousState(inputChanges, stateFile, fxmlRoot);
-        // Deleting the state before touching the outputs means a failed execution leads to a full recompilation
-        Files.deleteIfExists(stateFile);
 
         Map<String, File> fxmlFiles = new LinkedHashMap<>();
         for (File file : getFxmlFiles().getFiles()) {
@@ -143,10 +141,13 @@ public abstract class CompileFx2jTask extends DefaultTask {
         boolean strict = getStrict().get();
         String rootPackage = getFxmlBuilderPackage().get();
         boolean modular = previousState == null ? getModularizeIfPossible().get() : previousState.modular();
-        Map<String, CompiledFxml> compiled = new LinkedHashMap<>();
+        Map<String, CompiledFxml> newlyCompiled = new LinkedHashMap<>();
         Set<String> failed = new LinkedHashSet<>();
         List<FxmlProcessor> processors = new ArrayList<>();
 
+        // Everything that can fail the task happens before the outputs are touched. When a failed execution leaves the
+        // outputs unchanged, Gradle discards it and compares the next execution with the last successful one, so the
+        // next execution stays incremental and the state file still describes the outputs.
         CompilationClassLoader classLoader = null;
         try {
             if (!keysToProcess.isEmpty()) {
@@ -163,19 +164,9 @@ public abstract class CompileFx2jTask extends DefaultTask {
 
             if (previousState == null) {
                 LOGGER.info("Compiling all {} fxml files", fxmlFiles.size());
-                deleteContents(sourcePath);
-                deleteContents(resourceDirectory);
             } else {
                 LOGGER.info("Compiling {} out of {} fxml files incrementally", keysToProcess.size(),
                             fxmlFiles.size());
-                compiled.putAll(previousState.compiled());
-                for (Map.Entry<String, CompiledFxml> entry : previousState.compiled().entrySet()) {
-                    String key = entry.getKey();
-                    if (!fxmlFiles.containsKey(key) || keysToProcess.contains(key)) {
-                        compiled.remove(key);
-                        Files.deleteIfExists(generatedSourceFile(sourcePath, entry.getValue().canonicalClassName()));
-                    }
-                }
             }
 
             for (String key : keysToProcess) {
@@ -188,8 +179,8 @@ public abstract class CompileFx2jTask extends DefaultTask {
                                                     .stream()
                                                     .map(includedFile -> toKey(fxmlRoot, includedFile))
                                                     .collect(Collectors.toSet());
-                    compiled.put(key, new CompiledFxml(processor.getCanonicalClassName(),
-                                                       processor.getRequiredModules(), includes));
+                    newlyCompiled.put(key, new CompiledFxml(processor.getCanonicalClassName(),
+                                                            processor.getRequiredModules(), includes));
 
                     LOGGER.debug("Compiled {}", file);
                 } catch (Exception exception) {
@@ -216,7 +207,31 @@ public abstract class CompileFx2jTask extends DefaultTask {
                     "Some files failed to be compiled and the strict option is selected. See the log output for more details");
         }
 
+        // The builders from earlier executions that are still valid, followed by the ones compiled now
+        Map<String, CompiledFxml> compiled = new LinkedHashMap<>();
+        if (previousState != null) {
+            for (Map.Entry<String, CompiledFxml> entry : previousState.compiled().entrySet()) {
+                if (fxmlFiles.containsKey(entry.getKey()) && !keysToProcess.contains(entry.getKey())) {
+                    compiled.put(entry.getKey(), entry.getValue());
+                }
+            }
+        }
+        compiled.putAll(newlyCompiled);
         checkClassNameCollisions(compiled);
+
+        // From here on the outputs change. Without a state file a failure from now on leads to a full recompilation.
+        Files.deleteIfExists(stateFile);
+
+        if (previousState == null) {
+            deleteContents(sourcePath);
+            deleteContents(resourceDirectory);
+        } else {
+            for (Map.Entry<String, CompiledFxml> entry : previousState.compiled().entrySet()) {
+                if (!compiled.containsKey(entry.getKey()) || newlyCompiled.containsKey(entry.getKey())) {
+                    Files.deleteIfExists(generatedSourceFile(sourcePath, entry.getValue().canonicalClassName()));
+                }
+            }
+        }
 
         for (FxmlProcessor processor : processors) {
             processor.writeTo(sourcePath);
@@ -228,11 +243,10 @@ public abstract class CompileFx2jTask extends DefaultTask {
         } else {
             List<FxmlBuilderInfo> builderInfos = compiled.entrySet()
                                                          .stream()
-                                                         .map(entry -> new FxmlBuilderInfo(Path.of(entry.getKey()),
-                                                                                           entry.getValue()
-                                                                                                .canonicalClassName(),
-                                                                                           entry.getValue()
-                                                                                                .requiredModules()))
+                                                         .map(entry -> new FxmlBuilderInfo(
+                                                                 Path.of(entry.getKey()),
+                                                                 entry.getValue().canonicalClassName(),
+                                                                 entry.getValue().requiredModules()))
                                                          .toList();
             Files.deleteIfExists(sourcePath.resolve("module-info.java"));
             new Fx2jProcessor(rootPackage, builderInfos, modular).writeSourceFiles(sourcePath, resourceDirectory);
