@@ -59,16 +59,16 @@ publishing {
         create<MavenPublication>("maven") {
             from(components["java"])
             pom {
-                name.set(providers.gradleProperty("project_display_name"))
-                description.set(providers.gradleProperty("project_description"))
-                url.set(providers.gradleProperty("project_website"))
+                name.set(project.property("project_display_name").toString())
+                description.set(project.property("project_description").toString())
+                url.set(project.property("project_website").toString())
                 issueManagement {
                     system.set("GitHub")
-                    url.set(providers.gradleProperty("project_issues"))
+                    url.set(project.property("project_issues").toString())
                 }
                 scm {
-                    url.set(providers.gradleProperty("project_website"))
-                    connection.set(providers.gradleProperty("project_vcs").map { "scm:git:$it" })
+                    url.set(project.property("project_website").toString())
+                    connection.set("scm:git:${project.property("project_vcs").toString()}")
                     developerConnection.set("scm:git:git@github.com:sheikah45/fx2j.git")
                 }
                 licenses {
@@ -108,4 +108,17 @@ publishing {
             url = uri(rootProject.layout.buildDirectory.dir("fx2j-test-repo"))
         }
     }
+}
+
+signing {
+    // Signatures are only required for real publications, not for the repository the tests publish to
+    setRequired({
+        gradle.taskGraph.allTasks.any { task ->
+            task is PublishToMavenRepository && task.repository.name != "fx2jTest"
+        }
+    })
+    publishing.publications.configureEach {
+        sign(this)
+    }
+    sign(configurations.archives.get())
 }
