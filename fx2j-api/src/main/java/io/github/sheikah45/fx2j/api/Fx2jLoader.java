@@ -4,11 +4,13 @@ import javafx.fxml.FXMLLoader;
 import javafx.fxml.LoadListener;
 import javafx.util.Builder;
 import javafx.util.BuilderFactory;
+import org.jspecify.annotations.Nullable;
 
 import java.io.IOException;
 import java.net.URL;
 import java.nio.charset.Charset;
 import java.util.List;
+import java.util.Objects;
 import java.util.ResourceBundle;
 import java.util.ServiceLoader;
 import java.util.function.Function;
@@ -36,49 +38,41 @@ public class Fx2jLoader {
     }
 
 
-    private URL location;
-    private ResourceBundle resources;
-    private Object root;
-    private Object controller;
-    private Function<Class<?>, Builder<?>> builderFactory;
-    private Function<Class<?>, Object> controllerFactory;
-    private Charset charset;
-    private ClassLoader classLoader;
-    private LoadListener loadListener;
+    private @Nullable URL location;
+    private @Nullable ResourceBundle resources;
+    private @Nullable Object root;
+    private @Nullable Object controller;
+    private @Nullable Function<Class<?>, Builder<?>> builderFactory;
+    private @Nullable Function<Class<?>, Object> controllerFactory;
+    private @Nullable Charset charset;
+    private @Nullable ClassLoader classLoader;
+    private @Nullable LoadListener loadListener;
 
-    public URL getLocation() {
-        return location;
-    }
-
-    public void setLocation(URL location) {
-        this.location = location;
-    }
-
-    public ResourceBundle getResources() {
+    public @Nullable ResourceBundle getResources() {
         return resources;
     }
 
-    public void setResources(ResourceBundle resources) {
+    public void setResources(@Nullable ResourceBundle resources) {
         this.resources = resources;
     }
 
-    public <T> T getRoot() {
+    public <T> @Nullable T getRoot() {
         return (T) root;
     }
 
-    public void setRoot(Object root) {
+    public void setRoot(@Nullable Object root) {
         this.root = root;
     }
 
-    public <T> T getController() {
+    public <T> @Nullable T getController() {
         return (T) controller;
     }
 
-    public void setController(Object controller) {
+    public void setController(@Nullable Object controller) {
         this.controller = controller;
     }
 
-    public Function<Class<?>, Builder<?>> getBuilderFactory() {
+    public @Nullable Function<Class<?>, Builder<?>> getBuilderFactory() {
         return builderFactory;
     }
 
@@ -87,19 +81,19 @@ public class Fx2jLoader {
      *
      * @see FXMLLoader#setBuilderFactory(BuilderFactory)
      */
-    public void setBuilderFactory(Function<Class<?>, Builder<?>> builderFactory) {
+    public void setBuilderFactory(@Nullable Function<Class<?>, Builder<?>> builderFactory) {
         this.builderFactory = builderFactory;
     }
 
-    public Function<Class<?>, Object> getControllerFactory() {
+    public @Nullable Function<Class<?>, Object> getControllerFactory() {
         return controllerFactory;
     }
 
-    public void setControllerFactory(Function<Class<?>, Object> controllerFactory) {
+    public void setControllerFactory(@Nullable Function<Class<?>, Object> controllerFactory) {
         this.controllerFactory = controllerFactory;
     }
 
-    public Charset getCharset() {
+    public @Nullable Charset getCharset() {
         return charset;
     }
 
@@ -108,11 +102,11 @@ public class Fx2jLoader {
      *
      * @see FXMLLoader#setCharset(Charset)
      */
-    public void setCharset(Charset charset) {
+    public void setCharset(@Nullable Charset charset) {
         this.charset = charset;
     }
 
-    public ClassLoader getClassLoader() {
+    public @Nullable ClassLoader getClassLoader() {
         return classLoader;
     }
 
@@ -121,11 +115,11 @@ public class Fx2jLoader {
      *
      * @see FXMLLoader#setClassLoader(ClassLoader)
      */
-    public void setClassLoader(ClassLoader classLoader) {
+    public void setClassLoader(@Nullable ClassLoader classLoader) {
         this.classLoader = classLoader;
     }
 
-    public LoadListener getLoadListener() {
+    public @Nullable LoadListener getLoadListener() {
         return loadListener;
     }
 
@@ -134,7 +128,7 @@ public class Fx2jLoader {
      *
      * @see FXMLLoader#setLoadListener(LoadListener)
      */
-    public void setLoadListener(LoadListener loadListener) {
+    public void setLoadListener(@Nullable LoadListener loadListener) {
         this.loadListener = loadListener;
     }
 
@@ -147,7 +141,7 @@ public class Fx2jLoader {
                     builder.build(controller, root, resources, controllerFactory);
                     setController(builder.getController());
                     setRoot(builder.getRoot());
-                    return (T) builder.getRoot();
+                    return (T) Objects.requireNonNull(builder.getRoot(), "builder did not produce a root");
                 } catch (Exception exception) {
                     LOGGER.log(System.Logger.Level.WARNING,
                                () -> "%s failed during build falling back".formatted(builder.getClass()), exception);
@@ -160,6 +154,14 @@ public class Fx2jLoader {
         }
 
         throw new IllegalArgumentException("Cannot find builder for location %s".formatted(getLocation()));
+    }
+
+    public @Nullable URL getLocation() {
+        return location;
+    }
+
+    public void setLocation(@Nullable URL location) {
+        this.location = location;
     }
 
     private <T> T loadFromFxml() throws IOException {

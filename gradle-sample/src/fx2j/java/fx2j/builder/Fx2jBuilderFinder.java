@@ -9,7 +9,7 @@ import java.util.Map;
 import java.util.function.Supplier;
 
 public class Fx2jBuilderFinder implements io.github.sheikah45.fx2j.api.Fx2jBuilderFinder {
-  private static final HashMap<String, Supplier<? extends Fx2jBuilder<?, ?>>> BUILDER_PATH_MAP = new HashMap<>(2, 0.75f);
+  private static final HashMap<String, Supplier<? extends Fx2jBuilder<?, ?>>> BUILDER_PATH_MAP = HashMap.newHashMap(1);
 
   static {
     BUILDER_PATH_MAP.put("com/example/sample/hello-view.fxml", HelloViewBuilder::new);

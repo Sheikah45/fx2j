@@ -1,10 +1,11 @@
 package io.github.sheikah45.fx2j.processor.internal.code.builder;
 
 import io.github.sheikah45.fx2j.processor.internal.code.BlockStatement;
-import io.github.sheikah45.fx2j.processor.internal.code.TypeValue;
 import io.github.sheikah45.fx2j.processor.internal.code.CodeValues;
 import io.github.sheikah45.fx2j.processor.internal.code.Expression;
 import io.github.sheikah45.fx2j.processor.internal.code.Parameter;
+import io.github.sheikah45.fx2j.processor.internal.code.TypeValue;
+import org.jspecify.annotations.Nullable;
 
 import java.lang.reflect.Type;
 import java.util.ArrayList;
@@ -13,7 +14,7 @@ import java.util.function.Consumer;
 
 public final class LambdaBuilder {
 
-    private LambdaParameterBuilder lambdaParameterBuilder;
+    private @Nullable LambdaParameterBuilder lambdaParameterBuilder;
     private BlockStatement.Block body = CodeValues.block();
 
     public LambdaBuilder typed(Consumer<LambdaParameterBuilder.Typed> consumer) {

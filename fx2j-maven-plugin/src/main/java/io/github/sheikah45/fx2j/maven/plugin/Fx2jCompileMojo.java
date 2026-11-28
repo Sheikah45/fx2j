@@ -16,6 +16,7 @@ import org.apache.maven.plugins.annotations.Mojo;
 import org.apache.maven.plugins.annotations.Parameter;
 import org.apache.maven.plugins.annotations.ResolutionScope;
 import org.apache.maven.project.MavenProject;
+import org.jspecify.annotations.Nullable;
 
 import java.io.File;
 import java.io.IOException;
@@ -108,7 +109,7 @@ public class Fx2jCompileMojo extends AbstractMojo {
      * The Java release the builders are compiled for.
      */
     @Parameter(property = "maven.compiler.release")
-    private String release;
+    private @Nullable String release;
 
     @Parameter(defaultValue = "${project.build.outputDirectory}", readonly = true, required = true)
     private File projectClassesDirectory;
@@ -300,7 +301,7 @@ public class Fx2jCompileMojo extends AbstractMojo {
         Path classFile = classFile(classes, className);
         Files.deleteIfExists(classFile);
         Path directory = classFile.getParent();
-        if (!Files.isDirectory(directory)) {
+        if (directory == null || !Files.isDirectory(directory)) {
             return;
         }
 

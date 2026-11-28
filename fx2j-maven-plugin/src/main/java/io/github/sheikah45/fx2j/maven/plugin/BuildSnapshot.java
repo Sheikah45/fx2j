@@ -1,6 +1,7 @@
 package io.github.sheikah45.fx2j.maven.plugin;
 
 import io.github.sheikah45.fx2j.compiler.Fx2jChanges;
+import org.jspecify.annotations.Nullable;
 
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
@@ -101,7 +102,7 @@ record BuildSnapshot(String configuration, List<String> classpathRoots, Map<Stri
         }
     }
 
-    static BuildSnapshot read(Path snapshotFile) {
+    static @Nullable BuildSnapshot read(Path snapshotFile) {
         if (!Files.isRegularFile(snapshotFile)) {
             return null;
         }
@@ -137,7 +138,7 @@ record BuildSnapshot(String configuration, List<String> classpathRoots, Map<Stri
      *
      * @param previous the snapshot of the previous build, or null if there is none
      */
-    Fx2jChanges changesSince(BuildSnapshot previous) {
+    Fx2jChanges changesSince(@Nullable BuildSnapshot previous) {
         if (previous == null) {
             return new Fx2jChanges.Full("No previous fx2j compilation found");
         }

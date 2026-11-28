@@ -1,5 +1,7 @@
 package io.github.sheikah45.fx2j.compiler;
 
+import org.jspecify.annotations.Nullable;
+
 import java.io.BufferedInputStream;
 import java.io.BufferedOutputStream;
 import java.io.DataInputStream;
@@ -44,7 +46,7 @@ record IncrementalState(String fxmlRoot, boolean modular, List<String> classpath
      * @return the previous state, or null if there is none or it cannot be used, in which case every fxml file has
      * to be compiled
      */
-    static IncrementalState read(Path stateFile, Fx2jLogger logger) {
+    static @Nullable IncrementalState read(Path stateFile, Fx2jLogger logger) {
         if (!Files.isRegularFile(stateFile)) {
             return null;
         }

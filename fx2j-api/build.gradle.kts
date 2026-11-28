@@ -8,3 +8,7 @@ javafx {
     configuration = "compileOnly"
 }
 
+// javac needs the JavaFX classes to read the type annotations on Fx2jLoader's fields when compiling the tests
+configurations.testCompileOnly {
+    extendsFrom(configurations.compileOnly.get())
+}

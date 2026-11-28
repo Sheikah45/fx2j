@@ -3,6 +3,7 @@ package io.github.sheikah45.fx2j.maven.plugin;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
 import org.apache.maven.plugin.logging.Log;
+import org.jspecify.annotations.Nullable;
 
 import javax.tools.Diagnostic;
 import javax.tools.DiagnosticCollector;
@@ -38,8 +39,8 @@ final class BuilderJavaCompiler {
      * @param outputDirectory the directory to write the classes to
      * @param release         the Java release to compile for, or null to use the release of the JDK
      */
-    void compile(Collection<Path> sourceFiles, List<Path> dependencies, Path sourceRoot, Path outputDirectory,
-                 String release) throws MojoExecutionException, MojoFailureException {
+    void compile(Collection<Path> sourceFiles, List<Path> dependencies, @Nullable Path sourceRoot, Path outputDirectory,
+                 @Nullable String release) throws MojoExecutionException, MojoFailureException {
         if (sourceFiles.isEmpty()) {
             return;
         }
@@ -60,7 +61,7 @@ final class BuilderJavaCompiler {
             // javac requires the sources of a module on the source path. Without a module only the given sources are
             // compiled, and the unchanged builders are only available as classes.
             fileManager.setLocationFromPaths(StandardLocation.SOURCE_PATH,
-                                             modular ? List.of(sourceRoot) : List.of());
+                                             sourceRoot != null ? List.of(sourceRoot) : List.of());
 
             List<String> options = new ArrayList<>(List.of("-proc:none", "-encoding", "UTF-8"));
             if (release != null && !release.isBlank()) {
