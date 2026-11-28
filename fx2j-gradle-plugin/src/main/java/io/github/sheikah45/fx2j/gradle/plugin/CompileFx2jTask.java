@@ -6,20 +6,21 @@ import io.github.sheikah45.fx2j.processor.Fx2jProcessor;
 import io.github.sheikah45.fx2j.processor.FxmlProcessor;
 import io.github.sheikah45.fx2j.processor.ProcessorException;
 import org.gradle.api.DefaultTask;
-import org.gradle.api.file.Directory;
-import org.gradle.api.file.FileCollection;
-import org.gradle.api.file.SourceDirectorySet;
+import org.gradle.api.file.ConfigurableFileCollection;
+import org.gradle.api.file.DirectoryProperty;
+import org.gradle.api.file.FileTree;
+import org.gradle.api.file.FileTreeElement;
 import org.gradle.api.provider.Property;
-import org.gradle.api.provider.Provider;
 import org.gradle.api.provider.SetProperty;
+import org.gradle.api.tasks.CacheableTask;
 import org.gradle.api.tasks.CompileClasspath;
 import org.gradle.api.tasks.Input;
 import org.gradle.api.tasks.InputFiles;
 import org.gradle.api.tasks.Internal;
 import org.gradle.api.tasks.OutputDirectory;
+import org.gradle.api.tasks.PathSensitive;
+import org.gradle.api.tasks.PathSensitivity;
 import org.gradle.api.tasks.SkipWhenEmpty;
-import org.gradle.api.tasks.SourceSet;
-import org.gradle.api.tasks.SourceSetOutput;
 import org.gradle.api.tasks.TaskAction;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -46,6 +47,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+@CacheableTask
 public abstract class CompileFx2jTask extends DefaultTask {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(CompileFx2jTask.class);
@@ -164,40 +166,17 @@ public abstract class CompileFx2jTask extends DefaultTask {
         fx2jProcessor.writeSourceFiles(sourcePath, resourceDirectory);
     }
 
-    @InputFiles
+    /**
+     * Classpath used to resolve the types referenced from the fxml files.
+     */
     @CompileClasspath
-    public FileCollection getClassPathFiles() {
-        return getProject().getLayout()
-                           .files(getInputSourceSet().map(sourceSet -> List.of(sourceSet.getCompileClasspath(),
-                                                                               sourceSet.getOutput()
-                                                                                        .getClassesDirs())));
-    }
+    public abstract ConfigurableFileCollection getClassPathFiles();
 
-    @Internal
-    public Provider<Directory> getGeneratedResourceDirectory() {
-        return getProject().getLayout()
-                           .dir(getOutputSourceSet().map(SourceSet::getResources)
-                                                    .map(SourceDirectorySet::getSourceDirectories)
-                                                    .map(FileCollection::getSingleFile));
-    }
+    @OutputDirectory
+    public abstract DirectoryProperty getSourceOutputDirectory();
 
     @Input
     public abstract Property<String> getFxmlBuilderPackage();
-
-    @Internal
-    public abstract Property<SourceSet> getInputSourceSet();
-
-    @Internal
-    public abstract Property<SourceSet> getOutputSourceSet();
-
-    @InputFiles
-    @SkipWhenEmpty
-    public FileCollection getFxmlFiles() {
-        Provider<List<Path>> fxmlFiles = getInputSourceSet().map(SourceSet::getResources)
-                                                            .map(SourceDirectorySet::getFiles)
-                                                            .flatMap(this::filterForMatchingFxmlFiles);
-        return getProject().getLayout().files(fxmlFiles);
-    }
 
     @Input
     public abstract Property<Boolean> getStrict();
@@ -205,61 +184,25 @@ public abstract class CompileFx2jTask extends DefaultTask {
     @Input
     public abstract Property<Boolean> getModularizeIfPossible();
 
-    private Provider<List<Path>> filterForMatchingFxmlFiles(Collection<File> files) {
-        return getFxmlResourceDirectory().map(Directory::getAsFile)
-                                         .map(File::toPath)
-                                         .flatMap(resources -> filterFxmlFilesRelativeToResources(resources, files));
-    }
-
-    private Provider<List<Path>> filterFxmlFilesRelativeToResources(Path resources, Collection<File> fxmlFiles) {
-        List<Path> relativeFxmlPaths = fxmlFiles.stream()
-                                                .filter(file -> file.getName().endsWith(".fxml"))
-                                                .map(File::toPath)
-                                                .map(resources::relativize)
-                                                .toList();
-        return getIncludesPathMatchers().map(includes -> {
-            if (includes.isEmpty()) {
-                return relativeFxmlPaths;
-            } else {
-                return relativeFxmlPaths.stream()
-                                        .filter(path -> includes.stream()
-                                                                .anyMatch(pathMatcher -> pathMatcher.matches(path)))
-                                        .toList();
-            }
-        }).flatMap(includedFxmlPaths -> getExcludesPathMatchers().map(excludes -> {
-            if (excludes.isEmpty()) {
-                return includedFxmlPaths;
-            } else {
-                return includedFxmlPaths.stream()
-                                        .filter(path -> excludes.stream()
-                                                                .noneMatch(pathMatcher -> pathMatcher.matches(path)))
-                                        .toList();
-            }
-        })).map(paths -> paths.stream().map(resources::resolve).toList());
-    }
-
-    @Internal
-    public Provider<Directory> getFxmlResourceDirectory() {
-        return getProject().getLayout()
-                           .dir(getInputSourceSet().map(SourceSet::getResources)
-                                                   .map(SourceDirectorySet::getSourceDirectories)
-                                                   .map(FileCollection::getSingleFile));
-    }
-
-    @Internal
-    public Provider<Set<PathMatcher>> getIncludesPathMatchers() {
-        return getIncludes().map(this::convertToGlobPathMatchers);
-    }
-
-    @Internal
-    public Provider<Set<PathMatcher>> getExcludesPathMatchers() {
-        return getExcludes().map(this::convertToGlobPathMatchers);
-    }
-
     @Input
     public abstract SetProperty<String> getIncludes();
 
-    private Set<PathMatcher> convertToGlobPathMatchers(Set<String> patterns) {
+    @OutputDirectory
+    public abstract DirectoryProperty getGeneratedResourceDirectory();
+
+    @InputFiles
+    @SkipWhenEmpty
+    @PathSensitive(PathSensitivity.RELATIVE)
+    public FileTree getFxmlFiles() {
+        Set<PathMatcher> includes = convertToGlobPathMatchers(getIncludes().get());
+        Set<PathMatcher> excludes = convertToGlobPathMatchers(getExcludes().get());
+        return getFxmlResourceDirectory().getAsFileTree().matching(patterns -> {
+            patterns.include(element -> element.isDirectory() || isIncludedFxmlFile(element, includes));
+            patterns.exclude(element -> !element.isDirectory() && matchesAny(element, excludes));
+        });
+    }
+
+    private static Set<PathMatcher> convertToGlobPathMatchers(Set<String> patterns) {
         FileSystem fileSystem = FileSystems.getDefault();
         return patterns.stream()
                        .map(pattern -> "glob:" + pattern)
@@ -267,22 +210,22 @@ public abstract class CompileFx2jTask extends DefaultTask {
                        .collect(Collectors.toSet());
     }
 
-    @OutputDirectory
-    public Provider<Directory> getSourceOutputDirectory() {
-        return getProject().getLayout()
-                           .dir(getOutputSourceSet().map(SourceSet::getAllJava)
-                                                    .map(SourceDirectorySet::getSourceDirectories)
-                                                    .map(FileCollection::getSingleFile));
-    }
-
-    @OutputDirectory
-    public Provider<Directory> getClassOutputDirectory() {
-        return getProject().getLayout()
-                           .dir(getOutputSourceSet().map(SourceSet::getOutput)
-                                                    .map(SourceSetOutput::getClassesDirs)
-                                                    .map(FileCollection::getSingleFile));
-    }
-
     @Input
     public abstract SetProperty<String> getExcludes();
+
+    /**
+     * Root directory the fxml files are located in. Paths relative to this directory determine the generated
+     * builder class names.
+     */
+    @Internal
+    public abstract DirectoryProperty getFxmlResourceDirectory();
+
+    private static boolean isIncludedFxmlFile(FileTreeElement element, Set<PathMatcher> includes) {
+        return element.getName().endsWith(".fxml") && (includes.isEmpty() || matchesAny(element, includes));
+    }
+
+    private static boolean matchesAny(FileTreeElement element, Set<PathMatcher> matchers) {
+        Path relativePath = Path.of(element.getRelativePath().getPathString());
+        return matchers.stream().anyMatch(matcher -> matcher.matches(relativePath));
+    }
 }
