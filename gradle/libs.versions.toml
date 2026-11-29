@@ -4,7 +4,7 @@ errorprone = "2.53.0"
 #noinspection UnusedVersionCatalogEntry
 javafx = "21"
 junit = "5.10.0"
-maven = "3.9.11"
+maven = "3.10.2"
 
 [libraries]
 antlr = { module = "org.antlr:antlr4", version.ref = "antlr" }
