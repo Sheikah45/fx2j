@@ -5,6 +5,7 @@ import org.gradle.testkit.runner.BuildTask;
 import org.gradle.testkit.runner.GradleRunner;
 import org.gradle.testkit.runner.TaskOutcome;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -29,11 +30,73 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-public class Fx2jPluginTest {
+public class Fx2jGradlePluginTest {
+
+    /**
+     * Shared by every build so the plugins and dependencies they resolve are cached in one place
+     */
+    private static final Path TEST_KIT_DIRECTORY = Path.of(System.getProperty("fx2j.testkit.dir"));
 
     @TempDir
     private Path projectPath;
     private Path buildGradlePath;
+
+    /**
+     * Runs a single build that resolves every external plugin and dependency the tests use, so each one is downloaded
+     * exactly once. The tests themselves then run Gradle offline.
+     */
+    @BeforeAll
+    public static void downloadDependencies(@TempDir Path warmupPath) throws IOException {
+        Files.writeString(warmupPath.resolve("build.gradle"), """
+                                                              plugins {
+                                                                  id 'java'
+                                                                  id 'io.github.sheikah45.fx2j'
+                                                                  id 'org.openjfx.javafxplugin' version '0.1.0'
+                                                              }
+                                                              
+                                                              repositories {
+                                                                  mavenCentral()
+                                                              }
+                                                              
+                                                              javafx {
+                                                                  version = "21"
+                                                                  modules = ["javafx.controls"]
+                                                              }
+                                                              """);
+        for (String resource : List.of("/fxml/include/parent.fxml", "/fxml/include/child.fxml")) {
+            Path resourcePath = warmupPath.resolve("src/main/resources").resolve(resource.substring(1));
+            Files.createDirectories(resourcePath.getParent());
+            try (InputStream inputStream = Objects.requireNonNull(
+                    Fx2jGradlePluginTest.class.getResourceAsStream(resource))) {
+                Files.copy(inputStream, resourcePath);
+            }
+        }
+
+        gradle(warmupPath, false, "compileFx2j").build();
+    }
+
+    private static GradleRunner gradle(Path directory, boolean offline, String... arguments) {
+        List<String> allArguments = new ArrayList<>(List.of(arguments));
+        if (offline) {
+            allArguments.add("--offline");
+        }
+        return GradleRunner.create()
+                           .withTestKitDir(TEST_KIT_DIRECTORY.toFile())
+                           .withProjectDir(directory.toFile())
+                           .withArguments(allArguments)
+                           .withPluginClasspath()
+                           .forwardOutput();
+    }
+
+    @Test
+    public void testPluginNoSource() {
+        BuildResult result = gradle("compileFx2j")
+                                         .build();
+
+        BuildTask compileFxml = result.task(":compileFx2j");
+        assertNotNull(compileFxml);
+        assertEquals(TaskOutcome.NO_SOURCE, compileFxml.getOutcome());
+    }
 
     @BeforeEach
     public void setup() throws IOException {
@@ -47,30 +110,8 @@ public class Fx2jPluginTest {
                                            """, StandardOpenOption.CREATE_NEW);
     }
 
-    @Test
-    public void testPluginNoSource() {
-        BuildResult result = GradleRunner.create()
-                                         .withProjectDir(projectPath.toFile())
-                                         .withArguments("compileFx2j")
-                                         .withPluginClasspath()
-                                         .forwardOutput()
-                                         .build();
-
-        BuildTask compileFxml = result.task(":compileFx2j");
-        assertNotNull(compileFxml);
-        assertEquals(TaskOutcome.NO_SOURCE, compileFxml.getOutcome());
-    }
-
-    private void copyResourcesToProject(String sourceSet, String... resources) throws IOException {
-        for (String resource : resources) {
-            InputStream inputStream = Objects.requireNonNull(Fx2jPluginTest.class.getResourceAsStream(resource));
-            Path projectResourcePath = projectPath.resolve("src")
-                                                  .resolve(sourceSet)
-                                                  .resolve("resources")
-                                                  .resolve(resource.substring(1));
-            Files.createDirectories(projectResourcePath.getParent());
-            Files.copy(inputStream, projectResourcePath);
-        }
+    private GradleRunner gradle(String... arguments) {
+        return gradle(projectPath, true, arguments);
     }
 
     @Test
@@ -83,11 +124,7 @@ public class Fx2jPluginTest {
 
         copyResourcesToProject("main", "/fxml/bad.fxml");
 
-        BuildResult result = GradleRunner.create()
-                                         .withProjectDir(projectPath.toFile())
-                                         .withArguments("compileFx2j")
-                                         .withPluginClasspath()
-                                         .forwardOutput()
+        BuildResult result = gradle("compileFx2j")
                                          .buildAndFail();
 
         BuildTask compileFxml = result.task(":compileFx2j");
@@ -95,6 +132,18 @@ public class Fx2jPluginTest {
         assertEquals(TaskOutcome.FAILED, compileFxml.getOutcome());
         assertFalse(Files.exists(projectPath.resolve("src/fx2j/java/fx2j/builder/fxml/BadBuilder.java")));
         assertFalse(Files.exists(projectPath.resolve("src/fx2j/java/fx2j/builder/Fx2jBuilderFinder.java")));
+    }
+
+    private void copyResourcesToProject(String sourceSet, String... resources) throws IOException {
+        for (String resource : resources) {
+            InputStream inputStream = Objects.requireNonNull(Fx2jGradlePluginTest.class.getResourceAsStream(resource));
+            Path projectResourcePath = projectPath.resolve("src")
+                                                  .resolve(sourceSet)
+                                                  .resolve("resources")
+                                                  .resolve(resource.substring(1));
+            Files.createDirectories(projectResourcePath.getParent());
+            Files.copy(inputStream, projectResourcePath);
+        }
     }
 
     @Test
@@ -107,11 +156,7 @@ public class Fx2jPluginTest {
 
         copyResourcesToProject("main", "/fxml/file-1.fxml", "/fxml/file_1.fxml");
 
-        BuildResult result = GradleRunner.create()
-                                         .withProjectDir(projectPath.toFile())
-                                         .withArguments("compileFx2j")
-                                         .withPluginClasspath()
-                                         .forwardOutput()
+        BuildResult result = gradle("compileFx2j")
                                          .buildAndFail();
 
         BuildTask compileFxml = result.task(":compileFx2j");
@@ -124,11 +169,7 @@ public class Fx2jPluginTest {
     public void testPluginSource() throws IOException {
         copyResourcesToProject("main", "/fxml/integer.fxml");
 
-        BuildResult result = GradleRunner.create()
-                                         .withProjectDir(projectPath.toFile())
-                                         .withArguments("compileFx2j")
-                                         .withPluginClasspath()
-                                         .forwardOutput()
+        BuildResult result = gradle("compileFx2j")
                                          .build();
 
         BuildTask compileFxml = result.task(":compileFx2j");
@@ -150,11 +191,7 @@ public class Fx2jPluginTest {
 
         copyResourcesToProject("main", "/fxml/integer.fxml");
 
-        GradleRunner runner = GradleRunner.create()
-                                          .withProjectDir(projectPath.toFile())
-                                          .withArguments("compileFx2j", "--build-cache")
-                                          .withPluginClasspath()
-                                          .forwardOutput();
+        GradleRunner runner = gradle("compileFx2j", "--build-cache");
 
         BuildTask firstCompile = runner.build().task(":compileFx2j");
         assertNotNull(firstCompile);
@@ -182,11 +219,7 @@ public class Fx2jPluginTest {
 
         copyResourcesToProject("main", "/fxml/integer.fxml", "/fxml/double.fxml");
 
-        BuildResult result = GradleRunner.create()
-                                         .withProjectDir(projectPath.toFile())
-                                         .withArguments("compileFx2j")
-                                         .withPluginClasspath()
-                                         .forwardOutput()
+        BuildResult result = gradle("compileFx2j")
                                          .build();
 
         BuildTask compileFxml = result.task(":compileFx2j");
@@ -207,11 +240,7 @@ public class Fx2jPluginTest {
 
         copyResourcesToProject("main", "/fxml/integer.fxml", "/fxml/double.fxml");
 
-        BuildResult result = GradleRunner.create()
-                                         .withProjectDir(projectPath.toFile())
-                                         .withArguments("compileFx2j")
-                                         .withPluginClasspath()
-                                         .forwardOutput()
+        BuildResult result = gradle("compileFx2j")
                                          .build();
 
         BuildTask compileFxml = result.task(":compileFx2j");
@@ -237,11 +266,7 @@ public class Fx2jPluginTest {
         copyResourcesToProject("main", "/fxml/double.fxml");
         copyResourcesToProject("other", "/fxml/integer.fxml");
 
-        BuildResult result = GradleRunner.create()
-                                         .withProjectDir(projectPath.toFile())
-                                         .withArguments("compileFx2j")
-                                         .withPluginClasspath()
-                                         .forwardOutput()
+        BuildResult result = gradle("compileFx2j")
                                          .build();
 
         BuildTask compileFxml = result.task(":compileFx2j");
@@ -262,11 +287,7 @@ public class Fx2jPluginTest {
 
         copyResourcesToProject("main", "/fxml/integer.fxml");
 
-        BuildResult result = GradleRunner.create()
-                                         .withProjectDir(projectPath.toFile())
-                                         .withArguments("compileFx2j")
-                                         .withPluginClasspath()
-                                         .forwardOutput()
+        BuildResult result = gradle("compileFx2j")
                                          .build();
 
         BuildTask compileFxml = result.task(":compileFx2j");
@@ -293,11 +314,7 @@ public class Fx2jPluginTest {
                                             }
                                            """, StandardOpenOption.TRUNCATE_EXISTING);
 
-        BuildResult result = GradleRunner.create()
-                                         .withProjectDir(projectPath.toFile())
-                                         .withArguments("printRuntimeClasspath")
-                                         .withPluginClasspath()
-                                         .forwardOutput()
+        BuildResult result = gradle("printRuntimeClasspath")
                                          .build();
 
         BuildTask fx2jJar = result.task(":fx2jJar");
@@ -320,11 +337,7 @@ public class Fx2jPluginTest {
                                             }
                                            """, StandardOpenOption.TRUNCATE_EXISTING);
 
-        BuildResult result = GradleRunner.create()
-                                         .withProjectDir(projectPath.toFile())
-                                         .withArguments("help")
-                                         .withPluginClasspath()
-                                         .forwardOutput()
+        BuildResult result = gradle("help")
                                          .build();
 
         BuildTask help = result.task(":help");
@@ -359,11 +372,7 @@ public class Fx2jPluginTest {
                                             }
                                            """, StandardOpenOption.TRUNCATE_EXISTING);
 
-        BuildResult result = GradleRunner.create()
-                                         .withProjectDir(projectPath.toFile())
-                                         .withArguments("printRuntimeOnly")
-                                         .withPluginClasspath()
-                                         .forwardOutput()
+        BuildResult result = gradle("printRuntimeOnly")
                                          .build();
 
         assertTrue(result.getOutput().contains("MAIN_RUNTIME_ONLY 0"));
@@ -387,11 +396,7 @@ public class Fx2jPluginTest {
                                             }
                                            """, StandardOpenOption.TRUNCATE_EXISTING);
 
-        BuildResult result = GradleRunner.create()
-                                         .withProjectDir(projectPath.toFile())
-                                         .withArguments("probe")
-                                         .withPluginClasspath()
-                                         .forwardOutput()
+        BuildResult result = gradle("probe")
                                          .build();
 
         BuildTask probe = result.task(":probe");
@@ -410,11 +415,7 @@ public class Fx2jPluginTest {
                                             }
                                            """, StandardOpenOption.TRUNCATE_EXISTING);
 
-        BuildResult result = GradleRunner.create()
-                                         .withProjectDir(projectPath.toFile())
-                                         .withArguments("fx2jJar")
-                                         .withPluginClasspath()
-                                         .forwardOutput()
+        BuildResult result = gradle("fx2jJar")
                                          .build();
 
         BuildTask fx2jJar = result.task(":fx2jJar");
@@ -464,18 +465,13 @@ public class Fx2jPluginTest {
                                             }
                                            """, StandardOpenOption.TRUNCATE_EXISTING);
         copyResourcesToProject("main", "/fxml/integer.fxml", "/fxml/double.fxml");
-        GradleRunner runner = GradleRunner.create()
-                                          .withProjectDir(projectPath.toFile())
-                                          .withPluginClasspath()
-                                          .forwardOutput();
-
-        BuildResult firstResult = runner.withArguments("compileFx2j", "--configuration-cache").build();
+        BuildResult firstResult = gradle("compileFx2j", "--configuration-cache").build();
         assertEquals(TaskOutcome.SUCCESS, Objects.requireNonNull(firstResult.task(":compileFx2j")).getOutcome());
         assertTrue(firstResult.getOutput().contains("Configuration cache entry stored."));
 
         replaceInProjectResource("main", "fxml/integer.fxml", "fx:value=\"0\"", "fx:value=\"1\"");
 
-        BuildResult secondResult = runner.withArguments("compileFx2j", "--configuration-cache", "--info").build();
+        BuildResult secondResult = gradle("compileFx2j", "--configuration-cache", "--info").build();
         assertTrue(secondResult.getOutput().contains("Configuration cache entry reused."));
         assertEquals(TaskOutcome.SUCCESS, Objects.requireNonNull(secondResult.task(":compileFx2j")).getOutcome());
         assertTrue(secondResult.getOutput().contains("Compiling 1 out of 2 fxml files incrementally"));
@@ -497,12 +493,8 @@ public class Fx2jPluginTest {
                                             }
                                            """.formatted(fx2jApiLocation()), StandardOpenOption.TRUNCATE_EXISTING);
         copyResourcesToProject("main", "/fxml/integer.fxml");
-        GradleRunner runner = GradleRunner.create()
-                                          .withProjectDir(projectPath.toFile())
-                                          .withArguments("build", "--configuration-cache",
-                                                         "-Dorg.gradle.configuration-cache.problems=fail")
-                                          .withPluginClasspath()
-                                          .forwardOutput();
+        GradleRunner runner = gradle("build", "--configuration-cache",
+                                     "-Dorg.gradle.configuration-cache.problems=fail");
 
         BuildResult firstResult = runner.build();
         assertTrue(firstResult.getOutput().contains("Configuration cache entry stored."));
@@ -552,16 +544,12 @@ public class Fx2jPluginTest {
             Path fxmlPath = projectPath.resolve(subproject).resolve("src/main/resources/fxml/integer.fxml");
             Files.createDirectories(fxmlPath.getParent());
             try (InputStream inputStream = Objects.requireNonNull(
-                    Fx2jPluginTest.class.getResourceAsStream("/fxml/integer.fxml"))) {
+                    Fx2jGradlePluginTest.class.getResourceAsStream("/fxml/integer.fxml"))) {
                 Files.copy(inputStream, fxmlPath);
             }
         }
 
-        GradleRunner runner = GradleRunner.create()
-                                          .withProjectDir(projectPath.toFile())
-                                          .withArguments("build", "-Dorg.gradle.unsafe.isolated-projects=true")
-                                          .withPluginClasspath()
-                                          .forwardOutput();
+        GradleRunner runner = gradle("build", "-Dorg.gradle.unsafe.isolated-projects=true");
 
         BuildResult firstResult = runner.build();
         assertTrue(firstResult.getOutput().contains("Configuration cache entry stored."));
@@ -585,11 +573,7 @@ public class Fx2jPluginTest {
     private GradleRunner compileFx2jRunner(String... extraArguments) {
         List<String> arguments = new ArrayList<>(List.of("compileFx2j"));
         arguments.addAll(List.of(extraArguments));
-        return GradleRunner.create()
-                           .withProjectDir(projectPath.toFile())
-                           .withArguments(arguments)
-                           .withPluginClasspath()
-                           .forwardOutput();
+        return gradle(arguments.toArray(String[]::new));
     }
 
     private void assertFinderReferences(String... builderClasses) throws IOException {

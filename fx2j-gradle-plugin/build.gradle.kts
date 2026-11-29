@@ -38,6 +38,16 @@ gradlePlugin {
     }
 }
 
+// A single TestKit directory for every test build, so external plugins and dependencies are only downloaded once
+val testKitDirectory = layout.buildDirectory.dir("test-kit")
+
+tasks.test {
+    val testKitPath = testKitDirectory.map { it.asFile.absolutePath }
+    doFirst {
+        systemProperty("fx2j.testkit.dir", testKitPath.get())
+    }
+}
+
 afterEvaluate {
     tasks.named<Sign>("signPluginMavenPublication") {
         this.enabled = false
