@@ -1,5 +1,6 @@
 package io.github.sheikah45.fx2j.compiler;
 
+import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -194,7 +195,7 @@ public class Fx2jIncrementalCompilerTest {
         compile(incremental(Set.of(fxmlRoot.resolve("fxml/baz.fxml")), Set.of()));
         String incrementalFinder = Files.readString(finderSource());
 
-        compile(new Fx2jChanges.Full(null));
+        compile(new Fx2jChanges.Full(""));
 
         assertEquals(Files.readString(finderSource()), incrementalFinder);
     }
@@ -249,18 +250,8 @@ public class Fx2jIncrementalCompilerTest {
         assertTrue(logger.messages().contains("Compiling 3 out of 4 fxml files incrementally"));
     }
 
-    @Test
-    public void testChangedIncludeThatIsNotCompiledReprocessesTheIncludingFile() throws IOException {
-        writeIncludes();
-        Fx2jCompileRequest request = request(Set.of(), Set.of("fxml/include/child.fxml"));
-        compile(request, new Fx2jChanges.Full(null));
-        assertFalse(Files.exists(includeBuilderSource("Child")));
-
-        writeFile(fxmlRoot.resolve("fxml/include/child.fxml"), childFxml("Button"));
-        compile(request, incremental(Set.of(fxmlRoot.resolve("fxml/include/child.fxml")), Set.of()));
-
-        assertTrue(logger.messages().contains("Compiling 1 out of 2 fxml files incrementally"));
-        assertTrue(Files.readString(includeBuilderSource("Parent")).contains("Button button0 ="));
+    private void compileFully() throws IOException {
+        compile(new Fx2jChanges.Full(""));
     }
 
     private void writeIncludes() throws IOException {
@@ -304,8 +295,18 @@ public class Fx2jIncrementalCompilerTest {
         assertTrue(logger.messages().contains("2 out of 3 files compiled"));
     }
 
-    private void compileFully() throws IOException {
-        compile(new Fx2jChanges.Full(null));
+    @Test
+    public void testChangedIncludeThatIsNotCompiledReprocessesTheIncludingFile() throws IOException {
+        writeIncludes();
+        Fx2jCompileRequest request = request(Set.of(), Set.of("fxml/include/child.fxml"));
+        compile(request, new Fx2jChanges.Full(""));
+        assertFalse(Files.exists(includeBuilderSource("Child")));
+
+        writeFile(fxmlRoot.resolve("fxml/include/child.fxml"), childFxml("Button"));
+        compile(request, incremental(Set.of(fxmlRoot.resolve("fxml/include/child.fxml")), Set.of()));
+
+        assertTrue(logger.messages().contains("Compiling 1 out of 2 fxml files incrementally"));
+        assertTrue(Files.readString(includeBuilderSource("Parent")).contains("Button button0 ="));
     }
 
     @Test
@@ -503,7 +504,7 @@ public class Fx2jIncrementalCompilerTest {
         compileFully();
         writeFile(sourceOutput.resolve("stale/Stale.java"), "class Stale {}");
 
-        Fx2jCompileResult result = compile(new Fx2jChanges.Full(null));
+        Fx2jCompileResult result = compile(new Fx2jChanges.Full(""));
 
         assertFalse(Files.exists(sourceOutput.resolve("stale/Stale.java")));
         assertTrue(result.removedClassNames().contains("stale.Stale"));
@@ -514,7 +515,7 @@ public class Fx2jIncrementalCompilerTest {
         writeModularFooAndBar();
 
         Fx2jCompileResult result = compile(modularCompiler(), request(Set.of(), Set.of()),
-                                           new Fx2jChanges.Full(null));
+                                           new Fx2jChanges.Full(""));
 
         assertTrue(result.modular());
         assertTrue(result.writtenSourceFiles().contains(sourceOutput.resolve("module-info.java")));
@@ -537,7 +538,7 @@ public class Fx2jIncrementalCompilerTest {
     @Test
     public void testModularizationChangeCompilesEverything() throws IOException {
         writeModularFooAndBar();
-        compile(modularCompiler(), request(Set.of(), Set.of()), new Fx2jChanges.Full(null));
+        compile(modularCompiler(), request(Set.of(), Set.of()), new Fx2jChanges.Full(""));
 
         Fx2jCompileResult result = compile(incremental(Set.of(fxmlRoot.resolve("fxml/foo.fxml")), Set.of()));
 
@@ -548,6 +549,7 @@ public class Fx2jIncrementalCompilerTest {
         assertFalse(Files.exists(sourceOutput.resolve("module-info.java")));
     }
 
+    @NullMarked
     private record RecordingLogger(List<String> messages) implements Fx2jLogger {
 
         RecordingLogger() {

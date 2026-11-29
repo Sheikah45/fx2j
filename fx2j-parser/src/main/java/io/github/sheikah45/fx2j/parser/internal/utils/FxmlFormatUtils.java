@@ -90,7 +90,7 @@ public class FxmlFormatUtils {
             ) -> FxmlFormatUtils.toFxmlElementString(property, content);
             case ReferenceElement(String source, ElementContent<?, ?> content) ->
                     FxmlFormatUtils.toFxmlElementString("fx:reference", content, "source", source);
-            case IncludeElement(Path source, Path resources, Charset charset, ElementContent<?, ?> content) ->
+            case IncludeElement(Path source, Path ignored, Charset charset, ElementContent<?, ?> content) ->
                     FxmlFormatUtils.toFxmlElementString("fx:include", content, "source", source.toString(), "charset",
                                                         charset.name());
             case CopyElement(String source, ElementContent<?, ?> content) ->
@@ -147,7 +147,7 @@ public class FxmlFormatUtils {
         return switch (value) {
             case Value.Empty() -> "";
             case Value.Literal(String val) -> val;
-            case Value.Location(Path val) -> "@" + val.toString();
+            case Value.Location(Path val) -> "@" + val;
             case Value.Resource(String val) -> "%" + val;
             case Value.Reference(String val) -> "$" + val;
             case BindExpression bindExpression -> toExpressionString(bindExpression);

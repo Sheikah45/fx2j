@@ -1,9 +1,6 @@
-package io.github.sheikah45.fx2j.processor.processor;
+package io.github.sheikah45.fx2j.processor;
 
 import io.github.sheikah45.fx2j.api.Fx2jBuilder;
-import io.github.sheikah45.fx2j.processor.Fx2jProcessor;
-import io.github.sheikah45.fx2j.processor.FxmlProcessor;
-import io.github.sheikah45.fx2j.processor.testutils.TestCompiler;
 import javafx.application.Platform;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.io.TempDir;
@@ -39,11 +36,9 @@ abstract class AbstractProcessorTest {
             throws Exception {
         List<FxmlProcessor> compilationUnits = Stream.concat(Stream.of(mainFxmlProcessor),
                                                              Arrays.stream(supportingFxmlProcessors)).toList();
-        Fx2jProcessor fx2jProcessor = new Fx2jProcessor(compilationUnits, false);
         String canonicalClassName = mainFxmlProcessor.getCanonicalClassName();
-        Class<Fx2jBuilder<C, R>> fx2jBuilderClass = TestCompiler.compileAndLoadClass(compileOutput, fx2jProcessor,
-                                                                                     canonicalClassName);
+        Class<Fx2jBuilder<C, R>> fx2jBuilderClass = TestCompiler.compileAndLoadClass(compileOutput, compilationUnits,
+                                                                                     canonicalClassName, false);
         return fx2jBuilderClass.getConstructor().newInstance();
     }
-
 }

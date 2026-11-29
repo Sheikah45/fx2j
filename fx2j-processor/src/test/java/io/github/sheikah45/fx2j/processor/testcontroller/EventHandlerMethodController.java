@@ -4,9 +4,6 @@ import javafx.event.ActionEvent;
 import javafx.scene.control.Button;
 import javafx.scene.input.ContextMenuEvent;
 
-import java.io.FileNotFoundException;
-import java.io.IOException;
-
 public class EventHandlerMethodController {
 
     public Button throwingNoEventButton;

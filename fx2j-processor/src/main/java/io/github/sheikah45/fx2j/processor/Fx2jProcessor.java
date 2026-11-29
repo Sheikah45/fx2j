@@ -45,52 +45,11 @@ public class Fx2jProcessor {
                                                                                          ClassName.get(String.class),
                                                                                          SUPPLIER_TYPE_NAME);
 
-    private final List<FxmlProcessor> fxmlProcessors;
     private final List<FxmlBuilderInfo> builderInfos;
     private final JavaFile builderFinderJavaFile;
     private final String builderFinderCanonicalClassName;
     private final String rootPackage;
     private final boolean modular;
-
-    /**
-     * Constructs a new Fx2jProcessor object.
-     *
-     * @param fxmlProcessors the list of FxmlProcessors to be considered by the Fx2jProcessor
-     * @param modular        a boolean flag indicating whether the Fx2jProcessor should produce a module-info.java
-     * @throws IllegalArgumentException if no root package is detected or multiple processor root packages are detected
-     */
-    public Fx2jProcessor(List<FxmlProcessor> fxmlProcessors, boolean modular) {
-        this(determineRootPackage(fxmlProcessors), List.copyOf(fxmlProcessors),
-             fxmlProcessors.stream().map(FxmlProcessor::getBuilderInfo).toList(), modular);
-    }
-
-    private Fx2jProcessor(String rootPackage, List<FxmlProcessor> fxmlProcessors,
-                          Collection<FxmlBuilderInfo> builderInfos, boolean modular) {
-        this.rootPackage = rootPackage;
-        this.fxmlProcessors = fxmlProcessors;
-        // Sorted so the generated files do not depend on the order the fxml files were processed in
-        this.builderInfos = builderInfos.stream()
-                                        .sorted(Comparator.comparing(
-                                                info -> info.relativeFilePath().toString().replace("\\", "/")))
-                                        .toList();
-        this.modular = modular;
-        builderFinderJavaFile = JavaFile.builder(this.rootPackage, buildBuilderFinderTypeSpec()).build();
-        builderFinderCanonicalClassName = JavaFileUtils.getCanonicalClassName(builderFinderJavaFile);
-    }
-
-    private static String determineRootPackage(List<FxmlProcessor> fxmlProcessors) {
-        List<String> rootPackages = fxmlProcessors.stream().map(FxmlProcessor::getRootPackage).distinct().toList();
-
-        if (rootPackages.isEmpty()) {
-            throw new IllegalArgumentException("No root package detected");
-        }
-
-        if (rootPackages.size() != 1) {
-            throw new IllegalArgumentException("Multiple processor root packages detected: %s".formatted(rootPackages));
-        }
-
-        return rootPackages.getFirst();
-    }
 
     /**
      * Constructs a new Fx2jProcessor object that only generates the Fx2jBuilderFinder, ServiceProvider file and
@@ -101,8 +60,17 @@ public class Fx2jProcessor {
      * @param builderInfos the information about every builder the Fx2jBuilderFinder should be able to find
      * @param modular      a boolean flag indicating whether the Fx2jProcessor should produce a module-info.java
      */
-    public Fx2jProcessor(String rootPackage, Collection<FxmlBuilderInfo> builderInfos, boolean modular) {
-        this(rootPackage, List.of(), builderInfos, modular);
+    public Fx2jProcessor(String rootPackage,
+                          Collection<FxmlBuilderInfo> builderInfos, boolean modular) {
+        this.rootPackage = rootPackage;
+        // Sorted so the generated files do not depend on the order the fxml files were processed in
+        this.builderInfos = builderInfos.stream()
+                                        .sorted(Comparator.comparing(
+                                                info -> info.relativeFilePath().toString().replace("\\", "/")))
+                                        .toList();
+        this.modular = modular;
+        builderFinderJavaFile = JavaFile.builder(this.rootPackage, buildBuilderFinderTypeSpec()).build();
+        builderFinderCanonicalClassName = JavaFileUtils.getCanonicalClassName(builderFinderJavaFile);
     }
 
     private TypeSpec buildBuilderFinderTypeSpec() {
@@ -161,9 +129,6 @@ public class Fx2jProcessor {
      * @throws IOException if an I/O error occurs while writing the files
      */
     public void writeSourceFiles(Path sourceRoot, Path resourcesRoot) throws IOException {
-        for (FxmlProcessor fxmlProcessor : fxmlProcessors) {
-            fxmlProcessor.writeTo(sourceRoot);
-        }
         builderFinderJavaFile.writeTo(sourceRoot);
         writeServiceFile(resourcesRoot);
 
@@ -212,30 +177,17 @@ public class Fx2jProcessor {
         return builderFinderCanonicalClassName;
     }
 
-    /**
-     * Creates Java file objects representing the module-info.java and provided FxmlProcessors so they
-     * can be used as compilationUnits for the JavaCompiler
-     *
-     * @return a collection of Java file objects
-     */
-    public Collection<JavaFileObject> createJavaFileObjects() {
+    Collection<JavaFileObject> createJavaFileObjects() {
         JavaFileObject moduleInfoFile = null;
         if (modular) {
             moduleInfoFile = new StringJavaFileObject("module-info", getModuleInfoContent());
         }
 
-        Stream<JavaFileObject> builderAndFinderFilesStream = Stream.concat(
-                Stream.of(builderFinderJavaFile.toJavaFileObject()),
-                fxmlProcessors.stream().map(FxmlProcessor::toJavaFileObject));
-        return Stream.concat(Stream.ofNullable(moduleInfoFile), builderAndFinderFilesStream).toList();
+        return Stream.concat(Stream.ofNullable(moduleInfoFile), Stream.of(builderFinderJavaFile.toJavaFileObject()))
+                     .toList();
     }
 
-    /**
-     * Returns whether the processor will output a module-info.java.
-     *
-     * @return true if the processor will output a module-info.java, false otherwise
-     */
-    public boolean isModular() {
+    boolean isModular() {
         return modular;
     }
 }

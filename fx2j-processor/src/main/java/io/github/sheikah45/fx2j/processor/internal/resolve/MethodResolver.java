@@ -2,6 +2,7 @@ package io.github.sheikah45.fx2j.processor.internal.resolve;
 
 import io.github.sheikah45.fx2j.processor.internal.model.NamedArgValue;
 import io.github.sheikah45.fx2j.processor.internal.utils.StringUtils;
+import org.jspecify.annotations.Nullable;
 
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Constructor;
@@ -50,7 +51,7 @@ public class MethodResolver {
         }
     }
 
-    public String resolveDefaultProperty(Type type) {
+    public @Nullable String resolveDefaultProperty(Type type) {
         return defaultPropertyCache.computeIfAbsent(type, key -> {
             Class<?> clazz = typeResolver.resolveClassFromType(key);
             Class<Annotation> defaultPropertyClass = typeResolver.resolve(DEFAULT_PROPERTY_CLASS);

@@ -8,7 +8,7 @@ import java.util.function.Function;
 public interface Fx2jBuilder<C, R> {
 
     void build(@Nullable C providedController, @Nullable R providedRoot, @Nullable ResourceBundle resources,
-               @Nullable Function<Class<?>, Object> controllerFactory);
+               @Nullable Function<Class<?>, @Nullable Object> controllerFactory);
 
     @Nullable C getController();
 

@@ -1,7 +1,5 @@
-package io.github.sheikah45.fx2j.processor.processor;
+package io.github.sheikah45.fx2j.processor;
 
-import io.github.sheikah45.fx2j.processor.FxmlProcessor;
-import io.github.sheikah45.fx2j.processor.ProcessorException;
 import org.junit.jupiter.api.Test;
 
 import java.nio.file.Path;
