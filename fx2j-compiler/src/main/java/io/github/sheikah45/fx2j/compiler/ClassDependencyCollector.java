@@ -1,5 +1,7 @@
 package io.github.sheikah45.fx2j.compiler;
 
+import org.jspecify.annotations.Nullable;
+
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.GenericArrayType;
@@ -59,8 +61,8 @@ final class ClassDependencyCollector {
         return elementClass;
     }
 
-    private static void addClasses(Type type, Set<Class<?>> classes, Set<Type> visitedTypes) {
-        if (!visitedTypes.add(type)) {
+    private static void addClasses(@Nullable Type type, Set<Class<?>> classes, Set<Type> visitedTypes) {
+        if (type == null || !visitedTypes.add(type)) {
             return;
         }
 
