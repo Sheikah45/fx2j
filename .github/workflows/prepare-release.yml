@@ -29,9 +29,6 @@ jobs:
         # enables, so unchanged tasks are taken from the cache. Only builds of the default branch write to it.
         uses: gradle/actions/setup-gradle@v6
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
-
       - name: Check
         run: xvfb-run --auto-servernum ./gradlew check
         env:
