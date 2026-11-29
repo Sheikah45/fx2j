@@ -28,7 +28,7 @@ junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher
 maven-core = { module = "org.apache.maven:maven-core", version.ref = "maven" }
 maven-distribution = { module = "org.apache.maven:apache-maven", version.ref = "maven" }
 maven-plugin-api = { module = "org.apache.maven:maven-plugin-api", version.ref = "maven" }
-maven-plugin-annotations = { module = "org.apache.maven.plugin-tools:maven-plugin-annotations", version = "3.15.1" }
+maven-plugin-annotations = { module = "org.apache.maven.plugin-tools:maven-plugin-annotations", version = "3.16.0" }
 #noinspection UnusedVersionCatalogEntry
 nullaway-api = { module = "com.uber.nullaway:nullaway", version = "0.14.4" }
 
