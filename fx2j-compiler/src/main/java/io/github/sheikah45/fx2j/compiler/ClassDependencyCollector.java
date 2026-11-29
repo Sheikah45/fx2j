@@ -14,11 +14,11 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.Collection;
-import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
 import java.util.Set;
 
 /**
@@ -104,7 +104,7 @@ final class ClassDependencyCollector {
     Set<String> collect(Collection<Class<?>> referencedClasses, Collection<String> lookedUpClassNames) {
         Set<String> dependencies = new HashSet<>(lookedUpClassNames);
         Set<Class<?>> visited = new HashSet<>();
-        Deque<Class<?>> queue = new ArrayDeque<>(referencedClasses);
+        Queue<Class<?>> queue = new ArrayDeque<>(referencedClasses);
         try {
             while (!queue.isEmpty()) {
                 Class<?> clazz = elementClass(queue.poll());
@@ -131,31 +131,27 @@ final class ClassDependencyCollector {
     }
 
     private Set<Class<?>> directDependencies(Class<?> clazz) {
-        Set<Class<?>> cached = directDependencyCache.get(clazz);
-        if (cached != null) {
-            return cached;
-        }
+        return directDependencyCache.computeIfAbsent(clazz, key -> {
+            Set<Type> types = new HashSet<>();
+            types.add(key.getGenericSuperclass());
+            types.addAll(List.of(key.getGenericInterfaces()));
+            types.addAll(List.of(key.getTypeParameters()));
+            for (Field field : key.getDeclaredFields()) {
+                types.add(field.getGenericType());
+            }
+            for (Method method : key.getDeclaredMethods()) {
+                types.add(method.getGenericReturnType());
+                types.addAll(List.of(method.getGenericParameterTypes()));
+                types.addAll(List.of(method.getTypeParameters()));
+            }
+            for (Constructor<?> constructor : key.getDeclaredConstructors()) {
+                types.addAll(List.of(constructor.getGenericParameterTypes()));
+            }
 
-        Set<Type> types = new HashSet<>();
-        types.add(clazz.getGenericSuperclass());
-        types.addAll(List.of(clazz.getGenericInterfaces()));
-        types.addAll(List.of(clazz.getTypeParameters()));
-        for (Field field : clazz.getDeclaredFields()) {
-            types.add(field.getGenericType());
-        }
-        for (Method method : clazz.getDeclaredMethods()) {
-            types.add(method.getGenericReturnType());
-            types.addAll(List.of(method.getGenericParameterTypes()));
-            types.addAll(List.of(method.getTypeParameters()));
-        }
-        for (Constructor<?> constructor : clazz.getDeclaredConstructors()) {
-            types.addAll(List.of(constructor.getGenericParameterTypes()));
-        }
-
-        Set<Class<?>> classes = new HashSet<>();
-        Set<Type> visitedTypes = new HashSet<>();
-        types.forEach(type -> addClasses(type, classes, visitedTypes));
-        directDependencyCache.put(clazz, classes);
-        return classes;
+            Set<Class<?>> classes = new HashSet<>();
+            Set<Type> visitedTypes = new HashSet<>();
+            types.forEach(type -> addClasses(type, classes, visitedTypes));
+            return classes;
+        });
     }
 }
