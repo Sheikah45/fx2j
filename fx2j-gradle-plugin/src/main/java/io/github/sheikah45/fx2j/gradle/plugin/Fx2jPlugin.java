@@ -21,10 +21,36 @@ import java.io.File;
 import java.util.Map;
 import java.util.Set;
 
+/**
+ * Compiles the fxml files of a Java project into fx2j builders. It only configures the project once the {@code java}
+ * plugin is applied.
+ * <p>
+ * It registers:
+ * <ul>
+ *     <li>the {@code fx2j} extension, see {@link Fx2jPluginExtension}</li>
+ *     <li>the {@code fx2j} source set, whose source directories the builder sources and the ServiceProvider file are
+ *     generated into. Its classpaths are those of the base source set plus the base source set's output</li>
+ *     <li>the {@code compileFx2j} task, see {@link CompileFx2jTask}, which compiles the fxml files in the resource
+ *     directory of the base source set against its compile classpath and classes. The {@code fx2j} source set is
+ *     compiled after it</li>
+ *     <li>the {@code fx2jJar} task, which packages the compiled builders into a jar with the {@code fx2j} classifier,
+ *     using the base package as Automatic-Module-Name. {@code build} depends on it</li>
+ *     <li>the {@code cleanFx2j} task, which deletes the generated sources and resources. {@code clean} depends on
+ *     it</li>
+ * </ul>
+ * <p>
+ * The builders are made available to the application at runtime by adding the output of the {@code fx2j} source set to
+ * the runtime classpath of the base source set and the builder jar to its runtimeOnly configuration.
+ */
 @SuppressWarnings("unused")
 public class Fx2jPlugin implements Plugin<Project> {
 
     private static final String FX2J = "fx2j";
+
+    /**
+     * Creates the plugin. Gradle instantiates it when it is applied.
+     */
+    public Fx2jPlugin() {}
 
     @Override
     public void apply(Project project) {

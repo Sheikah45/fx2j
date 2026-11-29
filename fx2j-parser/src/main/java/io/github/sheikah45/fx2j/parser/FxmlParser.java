@@ -54,11 +54,29 @@ import java.util.Optional;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
+/**
+ * Reads fxml files into {@link FxmlComponents}.
+ * <p>
+ * Elements and attributes are classified by their names alone. A tag starting with a lowercase letter after its last
+ * dot is a property element, any other tag that is not in the fx namespace declares an object. Attribute names
+ * starting with {@code on} are event handlers, names containing a dot are static properties and the rest are instance
+ * properties, apart from {@code fx:id}, {@code fx:controller} and namespace declarations.
+ */
 public class FxmlParser {
 
     private static final Value.Empty EMPTY_VALUE = new Value.Empty();
     private static final ElementContent<?, ?> EMPTY_CONTENT = new ElementContent<>(List.of(), List.of(), EMPTY_VALUE);
 
+    private FxmlParser() {}
+
+    /**
+     * Parses an fxml file.
+     *
+     * @param filePath the fxml file to read
+     * @return the root element and the processing instructions outside it
+     * @throws ParseException if the file cannot be read, is not well-formed xml, does not follow the fxml structure
+     *                        or its root element does not declare an object
+     */
     public static FxmlComponents readFxml(Path filePath) {
         DocumentBuilderFactory documentBuilderFactory = DocumentBuilderFactory.newDefaultInstance();
         try {

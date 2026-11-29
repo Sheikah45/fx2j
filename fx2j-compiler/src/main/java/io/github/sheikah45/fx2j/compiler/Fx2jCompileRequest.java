@@ -13,6 +13,11 @@ import java.util.Objects;
  * @param classpath             the classpath used to resolve the types referenced from the fxml files, in order
  */
 public record Fx2jCompileRequest(Path fxmlResourceDirectory, Collection<Path> fxmlFiles, List<Path> classpath) {
+    /**
+     * Creates the request, copying the collections.
+     *
+     * @throws NullPointerException if {@code fxmlResourceDirectory} is null
+     */
     public Fx2jCompileRequest {
         Objects.requireNonNull(fxmlResourceDirectory, "fxmlResourceDirectory must not be null");
         fxmlFiles = List.copyOf(fxmlFiles);

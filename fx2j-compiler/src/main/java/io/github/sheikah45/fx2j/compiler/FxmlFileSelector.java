@@ -18,6 +18,8 @@ public final class FxmlFileSelector {
     private final Set<PathMatcher> excludes;
 
     /**
+     * Creates a selector from glob patterns.
+     *
      * @param includes the patterns of the fxml files to compile. All fxml files are compiled when it is empty
      * @param excludes the patterns of the fxml files not to compile
      */
@@ -35,6 +37,8 @@ public final class FxmlFileSelector {
     }
 
     /**
+     * Returns whether the path is an fxml file, whether a builder is generated for it or not.
+     *
      * @param relativePath a path relative to the fxml resource directory
      * @return whether the path is an fxml file
      */
@@ -43,6 +47,9 @@ public final class FxmlFileSelector {
     }
 
     /**
+     * Returns whether a builder is generated for the fxml file: it matches an include pattern, or there are none, and
+     * matches no exclude pattern.
+     *
      * @param relativePath the path of an fxml file relative to the fxml resource directory
      * @return whether a builder is generated for the fxml file
      */

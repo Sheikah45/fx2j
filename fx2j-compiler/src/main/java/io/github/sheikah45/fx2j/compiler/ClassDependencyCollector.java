@@ -40,6 +40,12 @@ final class ClassDependencyCollector {
     private final Map<String, Boolean> inClassDirectoryCache = new HashMap<>();
     private final Map<Class<?>, Set<Class<?>>> directDependencyCache = new HashMap<>();
 
+    /**
+     * Creates a collector for the given classpath directories.
+     *
+     * @param classDirectories the classpath directories whose classes are followed and recorded
+     * @param logger           receives the log output when the dependencies cannot be determined
+     */
     ClassDependencyCollector(List<Path> classDirectories, Fx2jLogger logger) {
         this.classDirectories = List.copyOf(classDirectories);
         this.logger = logger;
@@ -87,6 +93,8 @@ final class ClassDependencyCollector {
     }
 
     /**
+     * Collects the classes in the classpath directories that the generated code of one fxml file depends on.
+     *
      * @param referencedClasses  the classes the processor referenced
      * @param lookedUpClassNames the class names the processor looked up, which are recorded as they are
      * @return the binary names of the classes the generated code depends on, or {@link #ANY_CLASS}

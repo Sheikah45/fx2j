@@ -40,10 +40,25 @@ import java.util.stream.Collectors;
  */
 public class FxmlProcessor {
 
+    /**
+     * The name of the controller field in the generated builder.
+     */
     public static final String CONTROLLER_NAME = "controller";
+    /**
+     * The name of the resource bundle parameter of the generated build method.
+     */
     public static final String RESOURCES_NAME = "resources";
+    /**
+     * The name of the controller factory parameter of the generated build method.
+     */
     public static final String CONTROLLER_FACTORY_NAME = "controllerFactory";
+    /**
+     * The name of the provided controller parameter of the generated build method.
+     */
     public static final String BUILDER_PROVIDED_CONTROLLER_NAME = "builderProvidedController";
+    /**
+     * The name of the provided root parameter of the generated build method, which an fx:root element resolves to.
+     */
     public static final String BUILDER_PROVIDED_ROOT_NAME = "builderProvidedRoot";
 
     private final TypeResolver typeResolver;
@@ -59,12 +74,14 @@ public class FxmlProcessor {
     private final List<FxmlProcessor> includedProcessors;
 
     /**
-     * FxmlProcessor is responsible for processing an FXML file and generating the corresponding Java code.
+     * Parses the fxml file and generates its builder. The builder is generated in the package derived from the path
+     * of the fxml file relative to the resource root, under the root package.
      *
-     * @param filePath         The path to the FXML file to be processed.
-     * @param resourceRootPath The root path to the resources used by the FXML file.
-     * @param rootPackage      The root package for the generated Java code.
-     * @param classLoader      The class loader to use for resolving imported classes.
+     * @param filePath         the path to the fxml file to process
+     * @param resourceRootPath the resource root that the fxml file and its includes are located in
+     * @param rootPackage      the root package for the generated Java code. May be blank
+     * @param classLoader      the class loader to use for resolving the classes the fxml file references
+     * @throws ProcessorException if an element of the fxml file cannot be processed
      */
     public FxmlProcessor(Path filePath, Path resourceRootPath, String rootPackage, ClassLoader classLoader) {
         this.rootPackage = rootPackage;
@@ -247,9 +264,9 @@ public class FxmlProcessor {
     }
 
     /**
-     * Returns the set of required modules.
+     * Returns the modules of the classes the generated code references, which a modular output has to require.
      *
-     * @return The set of required modules.
+     * @return The names of the required modules.
      */
     public Set<String> getRequiredModules() {
         return typeResolver.getResolvedModules();
@@ -331,9 +348,9 @@ public class FxmlProcessor {
     }
 
     /**
-     * Returns the root package name for the application.
+     * Returns the root package the package of the generated builder is derived under.
      *
-     * @return The root package name for the application.
+     * @return The root package.
      */
     public String getRootPackage() {
         return rootPackage;

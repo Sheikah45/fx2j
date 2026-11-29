@@ -44,6 +44,9 @@ public final class Fx2jIncrementalCompiler {
     private final Fx2jLogger logger;
 
     /**
+     * Creates a compiler that writes to the given outputs. Compilations of the same fxml files have to use the same
+     * outputs and state file to be incremental.
+     *
      * @param sourceOutputDirectory   the directory the builder sources, the Fx2jBuilderFinder and the module-info are
      *                                written to. It is owned by the compiler, which deletes anything else in it
      * @param resourceOutputDirectory the directory the ServiceProvider file is written to. It is owned by the
@@ -70,6 +73,10 @@ public final class Fx2jIncrementalCompiler {
     }
 
     /**
+     * Generates the builders for the fxml files of the request. Only the fxml files affected by the changes are
+     * processed, unless the changes are {@link Fx2jChanges.Full full} or the state recorded by the previous
+     * compilation cannot be used, in which case every fxml file is processed.
+     *
      * @param request what to compile
      * @param changes what changed since the previous compilation
      * @return what the compilation changed in the source output directory

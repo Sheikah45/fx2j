@@ -50,11 +50,22 @@ public class Fx2jCompileMojo extends AbstractMojo {
 
     private static final String SERVICE_FILE = "META-INF/services/io.github.sheikah45.fx2j.api.Fx2jBuilderFinder";
 
+    /**
+     * The project the builders are generated for.
+     */
     @Parameter(defaultValue = "${project}", readonly = true, required = true)
     private MavenProject project;
-
+    /**
+     * The descriptor of this plugin. Its version is part of the configuration, so a new plugin version recompiles
+     * every fxml file.
+     */
     @Parameter(defaultValue = "${plugin}", readonly = true, required = true)
     private PluginDescriptor pluginDescriptor;
+    /**
+     * The Java release the builders are compiled for. The release of the JDK running Maven is used when it is not set.
+     */
+    @Parameter(property = "maven.compiler.release")
+    private @Nullable String release;
 
     /**
      * The directory the fxml files are in. Paths relative to it determine the package and name of each builder.
@@ -104,15 +115,17 @@ public class Fx2jCompileMojo extends AbstractMojo {
      */
     @Parameter(property = "fx2j.skip", defaultValue = "false")
     private boolean skip;
-
     /**
-     * The Java release the builders are compiled for.
+     * The directory the project's classes are compiled into. The project is a named module when it contains a
+     * module-info.class.
      */
-    @Parameter(property = "maven.compiler.release")
-    private @Nullable String release;
-
     @Parameter(defaultValue = "${project.build.outputDirectory}", readonly = true, required = true)
     private File projectClassesDirectory;
+
+    /**
+     * Creates the mojo. Maven injects the parameters.
+     */
+    public Fx2jCompileMojo() {}
 
     /**
      * The directory the builders are compiled into. It is owned by this goal, which deletes anything else in it.
@@ -138,6 +151,13 @@ public class Fx2jCompileMojo extends AbstractMojo {
     @Parameter(defaultValue = "${project.build.directory}/fx2j", required = true)
     private File stateDirectory;
 
+    /**
+     * Generates the builders for the fxml files affected by the changes since the previous build and compiles them,
+     * unless the goal is skipped.
+     *
+     * @throws MojoExecutionException if the builders cannot be generated or the compiler cannot be run
+     * @throws MojoFailureException   if the fxml files or the generated builders fail to compile
+     */
     @Override
     public void execute() throws MojoExecutionException, MojoFailureException {
         if (skip) {

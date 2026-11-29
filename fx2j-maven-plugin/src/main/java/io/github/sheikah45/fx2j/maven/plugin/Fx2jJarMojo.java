@@ -31,6 +31,9 @@ import java.util.stream.Stream;
 public class Fx2jJarMojo extends AbstractMojo {
 
     private final MavenProjectHelper projectHelper;
+    /**
+     * The project the jar is attached to.
+     */
     @Parameter(defaultValue = "${project}", readonly = true, required = true)
     private MavenProject project;
     /**
@@ -69,11 +72,22 @@ public class Fx2jJarMojo extends AbstractMojo {
     @Parameter(property = "fx2j.skip", defaultValue = "false")
     private boolean skip;
 
+    /**
+     * Creates the goal.
+     *
+     * @param projectHelper attaches the jar to the project
+     */
     @Inject
     public Fx2jJarMojo(MavenProjectHelper projectHelper) {
         this.projectHelper = projectHelper;
     }
 
+    /**
+     * Packages the builders into a jar and attaches it to the project, unless the goal is skipped or there are no
+     * builders.
+     *
+     * @throws MojoExecutionException if the jar cannot be written
+     */
     @Override
     public void execute() throws MojoExecutionException {
         if (skip) {

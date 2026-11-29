@@ -21,7 +21,7 @@ import java.util.Set;
  * fxml files that changed. Fxml files are identified by their path relative to the fxml resource root, using
  * {@code /} as the separator.
  *
- * @param fxmlRoot the absolute fxml resource root the keys are relative to
+ * @param fxmlRoot       the absolute fxml resource root the keys are relative to
  * @param modular        whether the class loader was modular, which decides the required modules and the
  *                       module-info
  * @param classpathRoots the absolute paths of the classpath entries in order. Changes to the classes in directory
@@ -43,6 +43,8 @@ record IncrementalState(String fxmlRoot, boolean modular, List<String> classpath
     /**
      * Reads the state written by the previous execution.
      *
+     * @param stateFile the file the state was written to
+     * @param logger    receives the log output when the state cannot be read
      * @return the previous state, or null if there is none or it cannot be used, in which case every fxml file has
      * to be compiled
      */
@@ -88,6 +90,12 @@ record IncrementalState(String fxmlRoot, boolean modular, List<String> classpath
         return strings;
     }
 
+    /**
+     * Writes the state for the next execution.
+     *
+     * @param stateFile the file to write the state to, replacing any previous state
+     * @throws IOException if the state cannot be written
+     */
     void write(Path stateFile) throws IOException {
         Files.createDirectories(stateFile.getParent());
         try (DataOutputStream output = new DataOutputStream(
@@ -119,6 +127,8 @@ record IncrementalState(String fxmlRoot, boolean modular, List<String> classpath
     }
 
     /**
+     * What the previous execution recorded about an fxml file that compiled successfully.
+     *
      * @param canonicalClassName the canonical class name of the generated builder
      * @param requiredModules    the modules the generated builder requires
      * @param includes           the keys of every fxml file read through fx:include, including nested includes

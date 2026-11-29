@@ -16,10 +16,26 @@ import java.util.stream.Collectors;
 /**
  * The class loader the fxml files are processed with. It loads the classpath as modules when possible, which decides
  * whether a module-info is generated.
+ *
+ * @param urlClassLoader the class loader of the classpath, which is closed with this one
+ * @param loader         the class loader the classes are loaded with, which is the one of the module layer when modular
+ * @param modular        whether the classpath was loaded as modules
  */
 record CompilationClassLoader(URLClassLoader urlClassLoader, ClassLoader loader, boolean modular)
         implements AutoCloseable {
 
+    /**
+     * Creates the class loader for the classpath. When the classpath cannot be loaded as modules, it is loaded as a
+     * plain classpath instead.
+     *
+     * @param classpath            the classpath entries in order
+     * @param modularizeIfPossible whether to load the classpath as modules when it contains any
+     * @param strict               whether failing to load the classpath as modules fails the compilation, instead of
+     *                             falling back to a plain classpath
+     * @param logger               receives the log output
+     * @return the class loader, which has to be closed once the fxml files are processed
+     * @throws Fx2jCompilationException if the classpath cannot be loaded as modules and strict is set
+     */
     static CompilationClassLoader create(List<Path> classpath, boolean modularizeIfPossible, boolean strict,
                                          Fx2jLogger logger) {
         URL[] urls = classpath.stream().map(Path::toUri).map(uri -> {
@@ -72,6 +88,11 @@ record CompilationClassLoader(URLClassLoader urlClassLoader, ClassLoader loader,
         }
     }
 
+    /**
+     * Closes the class loader of the classpath.
+     *
+     * @throws IOException if the class loader cannot be closed
+     */
     @Override
     public void close() throws IOException {
         urlClassLoader.close();

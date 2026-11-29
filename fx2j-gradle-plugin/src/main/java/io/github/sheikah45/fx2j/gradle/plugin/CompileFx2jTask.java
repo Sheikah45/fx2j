@@ -60,6 +60,10 @@ public abstract class CompileFx2jTask extends DefaultTask {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(CompileFx2jTask.class);
 
+    /**
+     * Creates the task, which selects the fxml files from {@link #getFxmlResourceDirectory()} using
+     * {@link #getIncludes()} and {@link #getExcludes()}.
+     */
     public CompileFx2jTask() {
         getFxmlFiles().from(fxmlFileTree(true));
         getIncludableFxmlFiles().from(fxmlFileTree(false));
@@ -69,6 +73,8 @@ public abstract class CompileFx2jTask extends DefaultTask {
     /**
      * The fxml files to generate builders for: the fxml files in {@link #getFxmlResourceDirectory()} selected by
      * {@link #getIncludes()} and {@link #getExcludes()}. {@link SkipWhenEmpty} also makes the property incremental.
+     *
+     * @return the fxml files to generate builders for
      */
     @InputFiles
     @SkipWhenEmpty
@@ -79,6 +85,8 @@ public abstract class CompileFx2jTask extends DefaultTask {
     /**
      * The fxml files that builders are not generated for. They are still inputs, because the compiled fxml files can
      * read them through fx:include.
+     *
+     * @return the fxml files that builders are not generated for
      */
     @InputFiles
     @Incremental
@@ -86,6 +94,24 @@ public abstract class CompileFx2jTask extends DefaultTask {
     @PathSensitive(PathSensitivity.RELATIVE)
     public abstract ConfigurableFileCollection getIncludableFxmlFiles();
 
+    /**
+     * Whether every fxml file is recompiled whenever the task runs, instead of only the fxml files affected by a
+     * change. It does not change what is generated, so it is not an input and changing it does not make the task run.
+     * Use {@code --rerun} to recompile everything once.
+     *
+     * @return whether every fxml file is always recompiled
+     */
+    @Internal
+    public abstract Property<Boolean> getForceFullCompile();
+
+    /**
+     * Generates the builders, only reprocessing the fxml files affected by the changes Gradle reports when possible.
+     *
+     * @param inputChanges the changes to the inputs since the previous execution
+     * @throws IOException                 if the outputs cannot be written
+     * @throws ClassNameCollisionException if several fxml files would generate a builder with the same class name
+     * @throws CompilationException        if the compilation fails
+     */
     @TaskAction
     public void compileFxml(InputChanges inputChanges) throws IOException {
         List<File> classpathRoots = List.copyOf(getClassPathFiles().getFiles());
@@ -114,45 +140,77 @@ public abstract class CompileFx2jTask extends DefaultTask {
         }
     }
 
-    @Input
-    public abstract SetProperty<String> getExcludes();
-
-    /**
-     * Root directory the fxml files are located in. Paths relative to this directory determine the generated
-     * builder class names.
-     */
-    @Internal
-    public abstract DirectoryProperty getFxmlResourceDirectory();
-
     /**
      * Classpath used to resolve the types referenced from the fxml files. Changes to classes in directories only
      * reprocess the fxml files that depend on them, any other change reprocesses every fxml file.
+     *
+     * @return the classpath of the fxml files
      */
     @CompileClasspath
     @Incremental
     public abstract ConfigurableFileCollection getClassPathFiles();
 
-    @Input
-    public abstract Property<String> getFxmlBuilderPackage();
-
-    @Input
-    public abstract Property<Boolean> getStrict();
-
-    @Input
-    public abstract Property<Boolean> getModularizeIfPossible();
-
+    /**
+     * The directory the builder sources, the Fx2jBuilderFinder and the module-info are generated into. It is owned by
+     * the task, which deletes anything else in it.
+     *
+     * @return the directory the sources are generated into
+     */
     @OutputDirectory
     public abstract DirectoryProperty getSourceOutputDirectory();
 
+    /**
+     * The directory the ServiceProvider file is generated into. It is owned by the task, which deletes anything else
+     * in it.
+     *
+     * @return the directory the resources are generated into
+     */
     @OutputDirectory
     public abstract DirectoryProperty getGeneratedResourceDirectory();
 
     /**
      * Records what the previous execution produced so the next execution can be incremental. Gradle deletes it when
      * the outputs are loaded from the build cache, in which case the next execution compiles every fxml file.
+     *
+     * @return the file the incremental state is recorded in
      */
     @LocalState
     public abstract RegularFileProperty getIncrementalStateFile();
+
+    /**
+     * The root package of the generated builders. The Fx2jBuilderFinder is generated in it and it is the name of the
+     * generated module.
+     *
+     * @return the root package of the builders
+     */
+    @Input
+    public abstract Property<String> getFxmlBuilderPackage();
+
+    /**
+     * Whether fxml files that fail to compile fail the task. Otherwise they are skipped with a warning. It also fails
+     * the task when the classpath cannot be loaded as modules.
+     *
+     * @return whether the compilation is strict
+     */
+    @Input
+    public abstract Property<Boolean> getStrict();
+
+    /**
+     * Whether to generate a module-info for the builders when the classpath contains modules.
+     *
+     * @return whether the builders are modularized when possible
+     */
+    @Input
+    public abstract Property<Boolean> getModularizeIfPossible();
+
+    /**
+     * Root directory the fxml files are located in. Paths relative to this directory determine the generated
+     * builder class names.
+     *
+     * @return the directory the fxml files are in
+     */
+    @Internal
+    public abstract DirectoryProperty getFxmlResourceDirectory();
 
     private Fx2jChanges determineChanges(InputChanges inputChanges, List<File> classpathRoots) {
         if (getForceFullCompile().get()) {
@@ -196,12 +254,13 @@ public abstract class CompileFx2jTask extends DefaultTask {
     }
 
     /**
-     * Whether every fxml file is recompiled whenever the task runs, instead of only the fxml files affected by a
-     * change. It does not change what is generated, so it is not an input and changing it does not make the task run.
-     * Use {@code --rerun} to recompile everything once.
+     * Glob patterns of the fxml files not to generate builders for, relative to
+     * {@link #getFxmlResourceDirectory()}.
+     *
+     * @return the patterns of the fxml files not to compile
      */
-    @Internal
-    public abstract Property<Boolean> getForceFullCompile();
+    @Input
+    public abstract SetProperty<String> getExcludes();
 
     private static void addChangedFiles(InputChanges inputChanges, ConfigurableFileCollection files,
                                         Set<Path> changedFiles) {
@@ -225,6 +284,12 @@ public abstract class CompileFx2jTask extends DefaultTask {
                 })));
     }
 
+    /**
+     * Glob patterns of the fxml files to generate builders for, relative to {@link #getFxmlResourceDirectory()}.
+     * Builders are generated for all fxml files when it is empty.
+     *
+     * @return the patterns of the fxml files to compile
+     */
     @Input
     public abstract SetProperty<String> getIncludes();
 
