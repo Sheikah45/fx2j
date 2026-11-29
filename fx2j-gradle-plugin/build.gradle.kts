@@ -24,8 +24,8 @@ gradlePlugin {
         create("fx2jPlugin") {
             id = "io.github.sheikah45.fx2j"
             implementationClass = "io.github.sheikah45.fx2j.gradle.plugin.Fx2jPlugin"
-            displayName = providers.gradleProperty("project_display_name").orNull
-            description = providers.gradleProperty("project_description").orNull
+            displayName = project.property("project_display_name").toString()
+            description = project.property("project_description").toString()
             tags.set(listOf("fx2j", "javafx", "fxml", "aot"))
 
             compatibility {
