@@ -12,6 +12,8 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URISyntaxException;
+import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
@@ -479,6 +481,105 @@ public class Fx2jPluginTest {
         assertTrue(secondResult.getOutput().contains("Compiling 1 out of 2 fxml files incrementally"));
         assertTrue(Files.readString(projectPath.resolve("src/fx2j/java/fx2j/builder/fxml/IntegerBuilder.java"))
                         .contains("int0 = 1;"));
+    }
+
+    @Test
+    public void testBuildCompatibleWithTheConfigurationCache() throws IOException {
+        // Only the plugins under test, so a configuration cache problem can only come from the fx2j plugin
+        Files.writeString(buildGradlePath, """
+                                            plugins {
+                                                id 'java'
+                                                id 'io.github.sheikah45.fx2j'
+                                            }
+                                           
+                                            dependencies {
+                                                implementation files('%s')
+                                            }
+                                           """.formatted(fx2jApiLocation()), StandardOpenOption.TRUNCATE_EXISTING);
+        copyResourcesToProject("main", "/fxml/integer.fxml");
+        GradleRunner runner = GradleRunner.create()
+                                          .withProjectDir(projectPath.toFile())
+                                          .withArguments("build", "--configuration-cache",
+                                                         "-Dorg.gradle.configuration-cache.problems=fail")
+                                          .withPluginClasspath()
+                                          .forwardOutput();
+
+        BuildResult firstResult = runner.build();
+        assertTrue(firstResult.getOutput().contains("Configuration cache entry stored."));
+        assertEquals(TaskOutcome.SUCCESS, Objects.requireNonNull(firstResult.task(":compileFx2j")).getOutcome());
+        assertEquals(TaskOutcome.SUCCESS, Objects.requireNonNull(firstResult.task(":fx2jJar")).getOutcome());
+        assertTrue(Files.exists(projectPath.resolve("build/libs").resolve(projectPath.getFileName() + "-fx2j.jar")));
+
+        BuildResult secondResult = runner.build();
+        assertTrue(secondResult.getOutput().contains("Configuration cache entry reused."));
+        assertEquals(TaskOutcome.UP_TO_DATE, Objects.requireNonNull(secondResult.task(":compileFx2j")).getOutcome());
+        assertEquals(TaskOutcome.UP_TO_DATE, Objects.requireNonNull(secondResult.task(":fx2jJar")).getOutcome());
+    }
+
+    /**
+     * The fx2j api classes the generated builders compile against, taken from the test runtime classpath so the test
+     * projects do not need to resolve them from a repository.
+     */
+    private static String fx2jApiLocation() {
+        try {
+            Class<?> apiClass = Class.forName("io.github.sheikah45.fx2j.api.Fx2jBuilder");
+            URL location = apiClass.getProtectionDomain().getCodeSource().getLocation();
+            return Path.of(location.toURI()).toString().replace(File.separatorChar, '/');
+        } catch (ClassNotFoundException | URISyntaxException exception) {
+            throw new IllegalStateException("fx2j api is not on the test runtime classpath", exception);
+        }
+    }
+
+    @Test
+    public void testCompatibleWithIsolatedProjects() throws IOException {
+        // The fx2j plugin is applied to two sibling projects so any cross project access fails the build
+        Files.writeString(projectPath.resolve("settings.gradle"), """
+                                                                  rootProject.name = 'isolated'
+                                                                  include 'first', 'second'
+                                                                  """);
+        Files.writeString(buildGradlePath, "", StandardOpenOption.TRUNCATE_EXISTING);
+        for (String subproject : List.of("first", "second")) {
+            writeProjectFile(subproject + "/build.gradle", """
+                                                           plugins {
+                                                               id 'java'
+                                                               id 'io.github.sheikah45.fx2j'
+                                                           }
+                                                           
+                                                           dependencies {
+                                                               implementation files('%s')
+                                                           }
+                                                           """.formatted(fx2jApiLocation()));
+            Path fxmlPath = projectPath.resolve(subproject).resolve("src/main/resources/fxml/integer.fxml");
+            Files.createDirectories(fxmlPath.getParent());
+            try (InputStream inputStream = Objects.requireNonNull(
+                    Fx2jPluginTest.class.getResourceAsStream("/fxml/integer.fxml"))) {
+                Files.copy(inputStream, fxmlPath);
+            }
+        }
+
+        GradleRunner runner = GradleRunner.create()
+                                          .withProjectDir(projectPath.toFile())
+                                          .withArguments("build", "-Dorg.gradle.unsafe.isolated-projects=true")
+                                          .withPluginClasspath()
+                                          .forwardOutput();
+
+        BuildResult firstResult = runner.build();
+        assertTrue(firstResult.getOutput().contains("Configuration cache entry stored."));
+        for (String subproject : List.of("first", "second")) {
+            assertEquals(TaskOutcome.SUCCESS,
+                         Objects.requireNonNull(firstResult.task(":" + subproject + ":compileFx2j")).getOutcome());
+            assertEquals(TaskOutcome.SUCCESS,
+                         Objects.requireNonNull(firstResult.task(":" + subproject + ":fx2jJar")).getOutcome());
+            assertTrue(Files.exists(projectPath.resolve(subproject)
+                                               .resolve("src/fx2j/java/fx2j/builder/fxml/IntegerBuilder.java")));
+        }
+
+        BuildResult secondResult = runner.build();
+        assertTrue(secondResult.getOutput().contains("Configuration cache entry reused."));
+        for (String subproject : List.of("first", "second")) {
+            assertEquals(TaskOutcome.UP_TO_DATE,
+                         Objects.requireNonNull(secondResult.task(":" + subproject + ":compileFx2j")).getOutcome());
+        }
     }
 
     private GradleRunner compileFx2jRunner(String... extraArguments) {

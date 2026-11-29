@@ -1,3 +1,5 @@
+import org.gradle.plugin.compatibility.compatibility
+
 plugins {
     `maven-publish`
 
@@ -25,6 +27,13 @@ gradlePlugin {
             displayName = providers.gradleProperty("project_display_name").orNull
             description = providers.gradleProperty("project_description").orNull
             tags.set(listOf("fx2j", "javafx", "fxml", "aot"))
+
+            compatibility {
+                features {
+                    isolatedProjects = true
+                    configurationCache = true
+                }
+            }
         }
     }
 }
