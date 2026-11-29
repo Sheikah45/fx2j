@@ -321,7 +321,7 @@ public class FxmlProcessor {
         classes.add(controllerClass);
         classes.add(rootClass);
         includedProcessors.forEach(includedProcessor -> classes.addAll(includedProcessor.getReferencedClasses()));
-        return Set.copyOf(classes);
+        return classes;
     }
 
     /**
@@ -334,7 +334,7 @@ public class FxmlProcessor {
     public Set<String> getLookedUpClassNames() {
         Set<String> classNames = new HashSet<>(typeResolver.getLookedUpClassNames());
         includedProcessors.forEach(includedProcessor -> classNames.addAll(includedProcessor.getLookedUpClassNames()));
-        return Set.copyOf(classNames);
+        return classNames;
     }
 
     /**
