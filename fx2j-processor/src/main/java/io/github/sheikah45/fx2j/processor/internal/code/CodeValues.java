@@ -2,6 +2,7 @@ package io.github.sheikah45.fx2j.processor.internal.code;
 
 import io.github.sheikah45.fx2j.processor.internal.code.builder.LambdaBuilder;
 import io.github.sheikah45.fx2j.processor.internal.code.builder.TryBuilder;
+import org.jspecify.annotations.Nullable;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
@@ -109,22 +110,9 @@ public final class CodeValues {
         return new Expression.Array.Declared(componentType, Arrays.stream(values).map(CodeValues::of).toList());
     }
 
-    public static Expression of(Object value) {
-        return switch (value) {
-            case Expression expression -> expression;
-            case Boolean val -> literal(val);
-            case Byte val -> literal(val);
-            case Short val -> literal(val);
-            case Integer val -> literal(val);
-            case Long val -> literal(val);
-            case Float val -> literal(val);
-            case Double val -> literal(val);
-            case Character val -> literal(val);
-            case String val -> literal(val);
-            case Enum<?> val -> enumValue(val);
-            case null -> nullValue();
-            default -> throw new IllegalArgumentException("Cannot create literal from %s".formatted(value));
-        };
+    public static StatementExpression.MethodCall methodCall(String receiver, String methodName,
+                                                            @Nullable Object... args) {
+        return methodCall(variable(receiver), methodName, args);
     }
 
     public static Literal.Bool literal(boolean value) {
@@ -248,16 +236,31 @@ public final class CodeValues {
         return methodCall(receiver, method.getName(), args);
     }
 
-    public static StatementExpression.MethodCall methodCall(String receiver, String methodName, Object... args) {
-        return methodCall(variable(receiver), methodName, args);
-    }
-
-    public static StatementExpression.MethodCall methodCall(Expression receiver, String methodName, Object... args) {
+    public static StatementExpression.MethodCall methodCall(Expression receiver, String methodName,
+                                                            @Nullable Object... args) {
         return new StatementExpression.MethodCall(receiver, methodName,
                                                   Arrays.stream(args).map(CodeValues::of).toList());
     }
 
-    public static StatementExpression.MethodCall methodCall(Type type, Method method, Object... args) {
+    public static Expression of(@Nullable Object value) {
+        return switch (value) {
+            case Expression expression -> expression;
+            case Boolean val -> literal(val);
+            case Byte val -> literal(val);
+            case Short val -> literal(val);
+            case Integer val -> literal(val);
+            case Long val -> literal(val);
+            case Float val -> literal(val);
+            case Double val -> literal(val);
+            case Character val -> literal(val);
+            case String val -> literal(val);
+            case Enum<?> val -> enumValue(val);
+            case null -> nullValue();
+            default -> throw new IllegalArgumentException("Cannot create literal from %s".formatted(value));
+        };
+    }
+
+    public static StatementExpression.MethodCall methodCall(Type type, Method method, @Nullable Object... args) {
         if (Modifier.isStatic(method.getModifiers())) {
             throw new IllegalArgumentException("Method %s is static".formatted(method));
         }
@@ -267,7 +270,7 @@ public final class CodeValues {
         return methodCall(type, method.getName(), args);
     }
 
-    public static StatementExpression.MethodCall methodCall(Type type, String methodName, Object... args) {
+    public static StatementExpression.MethodCall methodCall(Type type, String methodName, @Nullable Object... args) {
         return methodCall(type(type), methodName, args);
     }
 

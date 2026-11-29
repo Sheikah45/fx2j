@@ -54,7 +54,7 @@ final class ClassDependencyCollector {
     }
 
     private static void addClasses(Type type, Set<Class<?>> classes, Set<Type> visitedTypes) {
-        if (type == null || !visitedTypes.add(type)) {
+        if (!visitedTypes.add(type)) {
             return;
         }
 

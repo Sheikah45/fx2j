@@ -175,7 +175,7 @@ public class TypeResolver {
         }
 
         Type upperBound = upperBounds[0];
-        return upperBound != desiredUpperBound;
+        return !Objects.equals(upperBound, desiredUpperBound);
     }
 
     public ClassLoader getClassLoader() {

@@ -43,10 +43,18 @@ public class Fx2jLoader {
     private @Nullable Object root;
     private @Nullable Object controller;
     private @Nullable Function<Class<?>, Builder<?>> builderFactory;
-    private @Nullable Function<Class<?>, Object> controllerFactory;
+    private @Nullable Function<Class<?>, @Nullable Object> controllerFactory;
     private @Nullable Charset charset;
     private @Nullable ClassLoader classLoader;
     private @Nullable LoadListener loadListener;
+
+    public @Nullable Function<Class<?>, @Nullable Object> getControllerFactory() {
+        return controllerFactory;
+    }
+
+    public void setControllerFactory(@Nullable Function<Class<?>, @Nullable Object> controllerFactory) {
+        this.controllerFactory = controllerFactory;
+    }
 
     public @Nullable ResourceBundle getResources() {
         return resources;
@@ -85,12 +93,33 @@ public class Fx2jLoader {
         this.builderFactory = builderFactory;
     }
 
-    public @Nullable Function<Class<?>, Object> getControllerFactory() {
-        return controllerFactory;
+    @SuppressWarnings("UnusedReturnValue")
+    public <T> T load() throws IOException {
+        for (Fx2jBuilderFinder finder : BUILDER_FINDERS) {
+            Fx2jBuilder<? super Object, ? super Object> builder = (Fx2jBuilder<? super Object, ? super Object>) finder.findBuilder(
+                    location);
+            if (builder != null) {
+                try {
+                    builder.build(controller, root, resources, controllerFactory);
+                    setController(builder.getController());
+                    setRoot(builder.getRoot());
+                    return (T) Objects.requireNonNull(builder.getRoot(), "builder did not produce a root");
+                } catch (Exception exception) {
+                    LOGGER.log(System.Logger.Level.WARNING,
+                               () -> "%s failed during build falling back".formatted(builder.getClass()), exception);
+                }
+            }
+        }
+
+        if (FALL_BACK_TO_FXML) {
+            return loadFromFxml();
+        }
+
+        throw new IllegalArgumentException("Cannot find builder for location %s".formatted(getLocation()));
     }
 
-    public void setControllerFactory(@Nullable Function<Class<?>, Object> controllerFactory) {
-        this.controllerFactory = controllerFactory;
+    public @Nullable URL getLocation() {
+        return location;
     }
 
     public @Nullable Charset getCharset() {
@@ -130,34 +159,6 @@ public class Fx2jLoader {
      */
     public void setLoadListener(@Nullable LoadListener loadListener) {
         this.loadListener = loadListener;
-    }
-
-    public <T> T load() throws IOException {
-        for (Fx2jBuilderFinder finder : BUILDER_FINDERS) {
-            Fx2jBuilder<? super Object, ? super Object> builder = (Fx2jBuilder<? super Object, ? super Object>) finder.findBuilder(
-                    location);
-            if (builder != null) {
-                try {
-                    builder.build(controller, root, resources, controllerFactory);
-                    setController(builder.getController());
-                    setRoot(builder.getRoot());
-                    return (T) Objects.requireNonNull(builder.getRoot(), "builder did not produce a root");
-                } catch (Exception exception) {
-                    LOGGER.log(System.Logger.Level.WARNING,
-                               () -> "%s failed during build falling back".formatted(builder.getClass()), exception);
-                }
-            }
-        }
-
-        if (FALL_BACK_TO_FXML) {
-            return loadFromFxml();
-        }
-
-        throw new IllegalArgumentException("Cannot find builder for location %s".formatted(getLocation()));
-    }
-
-    public @Nullable URL getLocation() {
-        return location;
     }
 
     public void setLocation(@Nullable URL location) {

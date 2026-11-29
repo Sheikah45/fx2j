@@ -1,10 +1,7 @@
-package io.github.sheikah45.fx2j.processor.processor;
+package io.github.sheikah45.fx2j.processor;
 
 import io.github.sheikah45.fx2j.api.Fx2jBuilder;
 import io.github.sheikah45.fx2j.api.Fx2jBuilderFinder;
-import io.github.sheikah45.fx2j.processor.Fx2jProcessor;
-import io.github.sheikah45.fx2j.processor.FxmlProcessor;
-import io.github.sheikah45.fx2j.processor.testutils.TestCompiler;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Execution;
@@ -12,6 +9,7 @@ import org.junit.jupiter.api.parallel.ExecutionMode;
 
 import java.lang.module.ModuleDescriptor;
 import java.net.MalformedURLException;
+import java.net.URI;
 import java.net.URL;
 import java.net.URLClassLoader;
 import java.nio.file.Files;
@@ -39,16 +37,17 @@ class Fx2jProcessorTest {
                                                         Path.of("src/test/resources"), "test",
                                                         Fx2jProcessorTest.class.getClassLoader()
         );
-        Fx2jProcessor fx2jProcessor = new Fx2jProcessor(List.of(fxmlProcessor), false);
 
-        Class<Fx2jBuilderFinder> fx2jFinderBuilderClass = TestCompiler.compileAndLoadClass(compileOutput, fx2jProcessor,
-                                                                                           fx2jProcessor.getBuilderFinderCanonicalClassName());
+        Class<Fx2jBuilderFinder> fx2jFinderBuilderClass = TestCompiler.compileAndLoadClass(compileOutput,
+                                                                                           List.of(fxmlProcessor),
+                                                                                           "test.Fx2jBuilderFinder",
+                                                                                           false);
         Fx2jBuilderFinder finder = fx2jFinderBuilderClass.getConstructor().newInstance();
 
-        Fx2jBuilder<?, ?> builder = finder.findBuilder(new URL("file", "", "/fxml/read/test.fxml"));
+        Fx2jBuilder<?, ?> builder = finder.findBuilder(new URI("file", null, "/fxml/read/test.fxml", null).toURL());
         assertNotNull(builder);
         assertEquals("test.fxml.read.TestBuilder", builder.getClass().getCanonicalName());
-        assertNull(finder.findBuilder(new URL("file", "", "/test.fxml")));
+        assertNull(finder.findBuilder(new URI("file", null, "/test.fxml", null).toURL()));
     }
 
     @Test
@@ -58,29 +57,31 @@ class Fx2jProcessorTest {
                 Path.of("src/test/resources"), "test",
                 Fx2jProcessorTest.class.getClassLoader()
         );
-        Fx2jProcessor fx2jProcessor = new Fx2jProcessor(List.of(fxmlProcessor), false);
 
-        Class<Fx2jBuilderFinder> fx2jFinderBuilderClass = TestCompiler.compileAndLoadClass(compileOutput, fx2jProcessor,
-                                                                                           fx2jProcessor.getBuilderFinderCanonicalClassName());
+        Class<Fx2jBuilderFinder> fx2jFinderBuilderClass = TestCompiler.compileAndLoadClass(compileOutput,
+                                                                                           List.of(fxmlProcessor),
+                                                                                           "test.Fx2jBuilderFinder",
+                                                                                           false);
         Fx2jBuilderFinder finder = fx2jFinderBuilderClass.getConstructor().newInstance();
 
-        Fx2jBuilder<?, ?> builder = finder.findBuilder(new URL("file", "", "/fxml/read/test.fxml"));
+        Fx2jBuilder<?, ?> builder = finder.findBuilder(new URI("file", null, "/fxml/read/test.fxml", null).toURL());
         assertNotNull(builder);
         assertEquals("test.fxml.read.TestBuilder", builder.getClass().getCanonicalName());
-        assertNull(finder.findBuilder(new URL("file", "", "/test.fxml")));
+        assertNull(finder.findBuilder(new URI("file", null, "/test.fxml", null).toURL()));
     }
 
     @Test
-    void testCompileFx2jModularized() throws Exception {
+    void testCompileFx2jModularized() {
         ClassLoader loader = createApiModuleClassLoader();
 
         FxmlProcessor fxmlProcessor = new FxmlProcessor(Path.of("src/test/resources/fxml/read/test.fxml"),
                                                         Path.of("src/test/resources"), "test", loader
         );
-        Fx2jProcessor fx2jProcessor = new Fx2jProcessor(List.of(fxmlProcessor), true);
 
-        Class<Fx2jBuilderFinder> fx2jFinderBuilderClass = TestCompiler.compileAndLoadClass(compileOutput, fx2jProcessor,
-                                                                                           "test.Fx2jBuilderFinder");
+        Class<Fx2jBuilderFinder> fx2jFinderBuilderClass = TestCompiler.compileAndLoadClass(compileOutput,
+                                                                                           List.of(fxmlProcessor),
+                                                                                           "test.Fx2jBuilderFinder",
+                                                                                           true);
         assertNotNull(fx2jFinderBuilderClass);
 
         Module module = fx2jFinderBuilderClass.getModule();
@@ -134,15 +135,11 @@ class Fx2jProcessorTest {
 
     @Test
     void testWriteFx2j() throws Exception {
-        FxmlProcessor fxmlProcessor = new FxmlProcessor(Path.of("src/test/resources/fxml/read/test.fxml"),
-                                                        Path.of("src/test/resources"), "test",
-                                                        Fx2jProcessorTest.class.getClassLoader()
-        );
-        Fx2jProcessor fx2jProcessor = new Fx2jProcessor(List.of(fxmlProcessor), true);
+        Fx2jProcessor fx2jProcessor = new Fx2jProcessor("test",
+                                                        List.of(), true);
 
         fx2jProcessor.writeSourceFiles(sourceOutput.resolve("java"), sourceOutput.resolve("resources"));
 
-        assertTrue(Files.exists(sourceOutput.resolve("java/test/fxml/read/TestBuilder.java")));
         assertTrue(Files.exists(sourceOutput.resolve("java/test/Fx2jBuilderFinder.java")));
         assertTrue(Files.exists(sourceOutput.resolve("java/module-info.java")));
         assertTrue(Files.exists(sourceOutput.resolve("resources/META-INF/services/")

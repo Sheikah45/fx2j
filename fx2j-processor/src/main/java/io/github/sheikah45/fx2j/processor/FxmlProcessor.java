@@ -242,7 +242,7 @@ public class FxmlProcessor {
      *
      * @return The JavaFileObject representation of the generated Java code.
      */
-    public JavaFileObject toJavaFileObject() {
+    JavaFileObject toJavaFileObject() {
         return javaFile.toJavaFileObject();
     }
 
@@ -262,15 +262,6 @@ public class FxmlProcessor {
      */
     public String getCanonicalClassName() {
         return canonicalClassName;
-    }
-
-    /**
-     * Returns the relative file path of the fxml file from the resource root.
-     *
-     * @return The relative file path.
-     */
-    public Path getRelativeFilePath() {
-        return relativeFilePath;
     }
 
     /**

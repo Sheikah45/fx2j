@@ -77,10 +77,8 @@ public final class Fx2jIncrementalCompiler {
      * @throws IOException              if the outputs cannot be written
      */
     public Fx2jCompileResult compile(Fx2jCompileRequest request, Fx2jChanges changes) throws IOException {
-        Path sourcePath = sourceOutputDirectory;
-        Files.createDirectories(sourcePath);
-        Path resourceDirectory = resourceOutputDirectory;
-        Files.createDirectories(resourceDirectory);
+        Files.createDirectories(sourceOutputDirectory);
+        Files.createDirectories(resourceOutputDirectory);
         Path fxmlResourceDirectory = request.fxmlResourceDirectory();
         Path fxmlRoot = toRealPath(fxmlResourceDirectory);
         List<Path> classpath = request.classpath();
@@ -95,14 +93,12 @@ public final class Fx2jIncrementalCompiler {
 
         switch (changes) {
             case Fx2jChanges.Full(String reason) -> {
-                if (reason != null) {
-                    logger.info("%s, compiling all fxml files".formatted(reason));
-                }
+                logger.info("%s, compiling all fxml files".formatted(reason));
                 previousState = null;
                 keysToProcess = fxmlFiles.keySet();
             }
             case Fx2jChanges.Incremental incremental -> {
-                previousState = readPreviousState(fxmlRoot, classpathRootPaths, sourcePath);
+                previousState = readPreviousState(fxmlRoot, classpathRootPaths, sourceOutputDirectory);
                 keysToProcess = previousState == null ?
                                 fxmlFiles.keySet() :
                                 findKeysToProcess(incremental, previousState, fxmlRoot, fxmlFiles.keySet());
@@ -198,32 +194,33 @@ public final class Fx2jIncrementalCompiler {
         compiled.putAll(newlyCompiled);
         checkClassNameCollisions(compiled);
 
-        Set<String> generatedClassesBefore = listGeneratedClasses(sourcePath);
+        Set<String> generatedClassesBefore = listGeneratedClasses(sourceOutputDirectory);
 
         // From here on the outputs change. Without a state file a failure from now on leads to a full compilation.
         Files.deleteIfExists(stateFile);
 
         if (previousState == null) {
-            deleteContents(sourcePath);
-            deleteContents(resourceDirectory);
+            deleteContents(sourceOutputDirectory);
+            deleteContents(resourceOutputDirectory);
         } else {
             for (Map.Entry<String, CompiledFxml> entry : previousState.compiled().entrySet()) {
                 if (!compiled.containsKey(entry.getKey()) || newlyCompiled.containsKey(entry.getKey())) {
-                    Files.deleteIfExists(generatedSourceFile(sourcePath, entry.getValue().canonicalClassName()));
+                    Files.deleteIfExists(
+                            generatedSourceFile(sourceOutputDirectory, entry.getValue().canonicalClassName()));
                 }
             }
         }
 
         List<Path> writtenSourceFiles = new ArrayList<>();
         for (FxmlProcessor processor : processors) {
-            processor.writeTo(sourcePath);
-            writtenSourceFiles.add(generatedSourceFile(sourcePath, processor.getCanonicalClassName()));
+            processor.writeTo(sourceOutputDirectory);
+            writtenSourceFiles.add(generatedSourceFile(sourceOutputDirectory, processor.getCanonicalClassName()));
         }
 
-        Path moduleInfoFile = sourcePath.resolve("module-info.java");
+        Path moduleInfoFile = sourceOutputDirectory.resolve("module-info.java");
         if (compiled.isEmpty()) {
-            deleteContents(sourcePath);
-            deleteContents(resourceDirectory);
+            deleteContents(sourceOutputDirectory);
+            deleteContents(resourceOutputDirectory);
         } else {
             List<FxmlBuilderInfo> builderInfos = compiled.entrySet()
                                                          .stream()
@@ -234,8 +231,9 @@ public final class Fx2jIncrementalCompiler {
                                                          .toList();
             Files.deleteIfExists(moduleInfoFile);
             Fx2jProcessor fx2jProcessor = new Fx2jProcessor(rootPackage, builderInfos, modular);
-            fx2jProcessor.writeSourceFiles(sourcePath, resourceDirectory);
-            writtenSourceFiles.add(generatedSourceFile(sourcePath, fx2jProcessor.getBuilderFinderCanonicalClassName()));
+            fx2jProcessor.writeSourceFiles(sourceOutputDirectory, resourceOutputDirectory);
+            writtenSourceFiles.add(
+                    generatedSourceFile(sourceOutputDirectory, fx2jProcessor.getBuilderFinderCanonicalClassName()));
             if (modular) {
                 writtenSourceFiles.add(moduleInfoFile);
             }
@@ -244,7 +242,7 @@ public final class Fx2jIncrementalCompiler {
         new IncrementalState(fxmlRoot.toString(), modular, classpathRootPaths, compiled, failed).write(stateFile);
 
         Set<String> removedClassNames = new HashSet<>(generatedClassesBefore);
-        removedClassNames.removeAll(listGeneratedClasses(sourcePath));
+        removedClassNames.removeAll(listGeneratedClasses(sourceOutputDirectory));
         return new Fx2jCompileResult(previousState == null, writtenSourceFiles, removedClassNames,
                                      modular && !compiled.isEmpty());
     }

@@ -1,7 +1,6 @@
-package io.github.sheikah45.fx2j.processor.processor;
+package io.github.sheikah45.fx2j.processor;
 
 import io.github.sheikah45.fx2j.api.Fx2jBuilder;
-import io.github.sheikah45.fx2j.processor.FxmlProcessor;
 import io.github.sheikah45.fx2j.processor.testcontroller.ChangeHandlerController;
 import io.github.sheikah45.fx2j.processor.testcontroller.EventHandlerMethodController;
 import io.github.sheikah45.fx2j.processor.testcontroller.IncludeController;

@@ -18,6 +18,7 @@ import java.util.jar.JarFile;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -141,7 +142,6 @@ public class Fx2jMavenPluginTest {
             process.destroyForcibly();
             throw new IllegalStateException("Timed out running " + command);
         }
-        System.out.println(output);
         return new ProcessResult(process.exitValue(), output);
     }
 
@@ -153,8 +153,8 @@ public class Fx2jMavenPluginTest {
         Path builderJar = projectPath.resolve("target/app-1.0-fx2j.jar");
         assertTrue(Files.exists(builderJar));
         try (JarFile jarFile = new JarFile(builderJar.toFile())) {
-            assertTrue(jarFile.getEntry("fx2j/builder/fxml/FooBuilder.class") != null);
-            assertTrue(jarFile.getEntry("META-INF/services/io.github.sheikah45.fx2j.api.Fx2jBuilderFinder") != null);
+            assertNotNull(jarFile.getEntry("fx2j/builder/fxml/FooBuilder.class"));
+            assertNotNull(jarFile.getEntry("META-INF/services/io.github.sheikah45.fx2j.api.Fx2jBuilderFinder"));
             assertEquals("fx2j.builder", jarFile.getManifest().getMainAttributes().getValue("Automatic-Module-Name"));
         }
         // Attached with the classifier, so it is installed next to the project's jar

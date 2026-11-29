@@ -2,10 +2,12 @@ package io.github.sheikah45.fx2j.maven.plugin;
 
 import io.github.sheikah45.fx2j.compiler.Fx2jLogger;
 import org.apache.maven.plugin.logging.Log;
+import org.jspecify.annotations.NullMarked;
 
 /**
  * Routes the log output of the fx2j compiler to the Maven log.
  */
+@NullMarked
 final class MavenFx2jLogger implements Fx2jLogger {
 
     private final Log log;

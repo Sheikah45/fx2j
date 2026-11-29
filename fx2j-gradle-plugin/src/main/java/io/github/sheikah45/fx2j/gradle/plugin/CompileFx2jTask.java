@@ -34,6 +34,7 @@ import org.gradle.work.ChangeType;
 import org.gradle.work.FileChange;
 import org.gradle.work.Incremental;
 import org.gradle.work.InputChanges;
+import org.jspecify.annotations.NullMarked;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -160,7 +161,7 @@ public abstract class CompileFx2jTask extends DefaultTask {
 
         if (!inputChanges.isIncremental()) {
             // Gradle logs why
-            return new Fx2jChanges.Full(null);
+            return new Fx2jChanges.Full("");
         }
 
         Set<String> changedClasses = new HashSet<>();
@@ -227,6 +228,7 @@ public abstract class CompileFx2jTask extends DefaultTask {
     @Input
     public abstract SetProperty<String> getIncludes();
 
+    @NullMarked
     private static final class GradleFx2jLogger implements Fx2jLogger {
         @Override
         public void debug(String message) {
