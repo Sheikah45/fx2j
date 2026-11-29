@@ -1,5 +1,6 @@
 package io.github.sheikah45.fx2j.maven.plugin;
 
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -40,25 +41,47 @@ public class Fx2jMavenPluginTest {
     private Path fooBuilderClass;
     private Path barBuilderClass;
 
-    @BeforeEach
-    public void setup() throws IOException {
-        writePom("");
-        writeFile("src/main/java/com/example/Foo.java", "package com.example; public class Foo {}");
-        writeFile("src/main/java/com/example/Bar.java", "package com.example; public class Bar {}");
-        writeFile("src/main/resources/fxml/foo.fxml", """
-                                                      <?import com.example.Foo?>
-                                                      <Foo xmlns:fx="http://javafx.com/fxml"/>
-                                                      """);
-        writeFile("src/main/resources/fxml/bar.fxml", """
-                                                      <?import com.example.Bar?>
-                                                      <Bar xmlns:fx="http://javafx.com/fxml"/>
-                                                      """);
-        fooBuilderClass = projectPath.resolve("target/fx2j-classes/fx2j/builder/fxml/FooBuilder.class");
-        barBuilderClass = projectPath.resolve("target/fx2j-classes/fx2j/builder/fxml/BarBuilder.class");
+    /**
+     * Runs a single build through the whole lifecycle before the concurrent tests start, so every plugin and
+     * dependency is downloaded exactly once. The tests themselves then run Maven offline.
+     */
+    @BeforeAll
+    public static void downloadDependencies(@TempDir Path warmupPath) throws Exception {
+        writeProject(warmupPath);
+        // The install plugin is still resolved when skipped, without installing anything into the repository
+        maven(warmupPath, false, "install", "-Dmaven.install.skip=true").assertSuccess();
     }
 
-    private void writePom(String pluginConfiguration) throws IOException {
-        writeFile("pom.xml", """
+    private static void writeProject(Path directory) throws IOException {
+        writePom(directory, "");
+        writeFile(directory, "src/main/java/com/example/Foo.java", "package com.example; public class Foo {}");
+        writeFile(directory, "src/main/java/com/example/Bar.java", "package com.example; public class Bar {}");
+        writeFile(directory, "src/main/resources/fxml/foo.fxml", """
+                                                                 <?import com.example.Foo?>
+                                                                 <Foo xmlns:fx="http://javafx.com/fxml"/>
+                                                                 """);
+        writeFile(directory, "src/main/resources/fxml/bar.fxml", """
+                                                                 <?import com.example.Bar?>
+                                                                 <Bar xmlns:fx="http://javafx.com/fxml"/>
+                                                                 """);
+    }
+
+    private static MavenResult maven(Path directory, boolean offline, String... arguments) throws Exception {
+        boolean windows = System.getProperty("os.name").toLowerCase().contains("win");
+        Path executable = MAVEN_HOME.resolve("bin").resolve(windows ? "mvn.cmd" : "mvn");
+        List<String> command = new ArrayList<>(List.of(executable.toString(), "--batch-mode", "--errors",
+                                                       "-Dmaven.repo.local=" + REPOSITORY,
+                                                       "-Dmaven.repo.local.tail=" + USER_REPOSITORY));
+        if (offline) {
+            command.add("--offline");
+        }
+        command.addAll(List.of(arguments));
+        ProcessResult result = run(directory, command);
+        return new MavenResult(result.exitCode(), result.output());
+    }
+
+    private static void writePom(Path directory, String pluginConfiguration) throws IOException {
+        writeFile(directory, "pom.xml", """
                              <project xmlns="http://maven.apache.org/POM/4.0.0">
                                  <modelVersion>4.0.0</modelVersion>
                                  <groupId>com.example</groupId>
@@ -100,10 +123,30 @@ public class Fx2jMavenPluginTest {
                              """.formatted(VERSION, pluginConfiguration));
     }
 
-    private void writeFile(String relativePath, String content) throws IOException {
-        Path path = projectPath.resolve(relativePath);
+    private static void writeFile(Path directory, String relativePath, String content) throws IOException {
+        Path path = directory.resolve(relativePath);
         Files.createDirectories(path.getParent());
         Files.writeString(path, content);
+    }
+
+    private static ProcessResult run(Path directory, List<String> command) throws Exception {
+        ProcessBuilder processBuilder = new ProcessBuilder(command).directory(directory.toFile())
+                                                                   .redirectErrorStream(true);
+        processBuilder.environment().put("JAVA_HOME", System.getProperty("java.home"));
+        Process process = processBuilder.start();
+        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        if (!process.waitFor(5, TimeUnit.MINUTES)) {
+            process.destroyForcibly();
+            throw new IllegalStateException("Timed out running " + command);
+        }
+        return new ProcessResult(process.exitValue(), output);
+    }
+
+    @BeforeEach
+    public void setup() throws IOException {
+        writeProject(projectPath);
+        fooBuilderClass = projectPath.resolve("target/fx2j-classes/fx2j/builder/fxml/FooBuilder.class");
+        barBuilderClass = projectPath.resolve("target/fx2j-classes/fx2j/builder/fxml/BarBuilder.class");
     }
 
     @Test
@@ -124,28 +167,21 @@ public class Fx2jMavenPluginTest {
         assertFalse(Files.exists(projectPath.resolve("target/fx2j-classes/module-info.class")));
     }
 
+    private void writePom(String pluginConfiguration) throws IOException {
+        writePom(projectPath, pluginConfiguration);
+    }
+
+    private void writeFile(String relativePath, String content) throws IOException {
+        writeFile(projectPath, relativePath, content);
+    }
+
     private MavenResult maven(String... arguments) throws Exception {
-        boolean windows = System.getProperty("os.name").toLowerCase().contains("win");
-        Path executable = MAVEN_HOME.resolve("bin").resolve(windows ? "mvn.cmd" : "mvn");
-        List<String> command = new ArrayList<>(List.of(executable.toString(), "--batch-mode", "--errors",
-                                                       "-Dmaven.repo.local=" + REPOSITORY,
-                                                       "-Dmaven.repo.local.tail=" + USER_REPOSITORY));
-        command.addAll(List.of(arguments));
-        ProcessResult result = run(command);
-        return new MavenResult(result.exitCode(), result.output());
+        // Everything was downloaded by the warmup build, so the tests never download anything themselves
+        return maven(projectPath, true, arguments);
     }
 
     private ProcessResult run(List<String> command) throws Exception {
-        ProcessBuilder processBuilder = new ProcessBuilder(command).directory(projectPath.toFile())
-                                                                   .redirectErrorStream(true);
-        processBuilder.environment().put("JAVA_HOME", System.getProperty("java.home"));
-        Process process = processBuilder.start();
-        String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
-        if (!process.waitFor(5, TimeUnit.MINUTES)) {
-            process.destroyForcibly();
-            throw new IllegalStateException("Timed out running " + command);
-        }
-        return new ProcessResult(process.exitValue(), output);
+        return run(projectPath, command);
     }
 
     @Test
