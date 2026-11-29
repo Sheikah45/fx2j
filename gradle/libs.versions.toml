@@ -34,7 +34,7 @@ nullaway-api = { module = "com.uber.nullaway:nullaway", version = "0.14.4" }
 
 # Gradle plugins applied by the convention plugins in build-logic
 errorprone-gradle-plugin = { module = "net.ltgt.gradle:gradle-errorprone-plugin", version = "5.2.0" }
-nullaway-gradle-plugin = { module = "net.ltgt.nullaway:net.ltgt.nullaway.gradle.plugin", version = "3.0.0" }
+nullaway-gradle-plugin = { module = "net.ltgt.nullaway:net.ltgt.nullaway.gradle.plugin", version = "3.3.0" }
 javafx-gradle-plugin = { module = "org.openjfx:javafx-plugin", version = "0.1.0" }
 test-logger-gradle-plugin = { module = "com.adarshr:gradle-test-logger-plugin", version = "4.0.0" }
 
