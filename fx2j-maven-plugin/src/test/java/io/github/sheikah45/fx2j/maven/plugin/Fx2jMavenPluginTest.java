@@ -3,6 +3,8 @@ package io.github.sheikah45.fx2j.maven.plugin;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 
 import java.io.File;
 import java.io.IOException;
@@ -24,6 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Runs real Maven builds against the fx2j artifacts the Gradle build publishes into a test repository.
  */
+@Execution(ExecutionMode.CONCURRENT)
 public class Fx2jMavenPluginTest {
 
     private static final Path MAVEN_HOME = Path.of(System.getProperty("fx2j.maven.home"));

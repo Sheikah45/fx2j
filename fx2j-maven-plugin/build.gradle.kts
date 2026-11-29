@@ -1,10 +1,10 @@
+import org.gradle.kotlin.dsl.libs
+
 plugins {
     alias(libs.plugins.fx2j.conventions.publish)
     alias(libs.plugins.fx2j.conventions.java)
     alias(libs.plugins.maven.plugin.development)
 }
-
-val mavenVersion = libs.versions.maven.get()
 
 dependencies {
     implementation(project(":fx2j-compiler"))
@@ -40,7 +40,8 @@ val publishedProjects = listOf(":fx2j-api", ":fx2j-parser", ":fx2j-processor", "
 tasks.test {
     dependsOn(unpackMaven)
     publishedProjects.forEach { dependsOn("$it:publishMavenPublicationToFx2jTestRepository") }
-    val mavenHome = unpackMaven.map { it.destinationDir.resolve("apache-maven-$mavenVersion").absolutePath }
+    val mavenHome =
+        unpackMaven.map { it.destinationDir.resolve("apache-maven-${libs.versions.maven.get()}").absolutePath }
     val repositoryPath = testRepository.map { it.asFile.absolutePath }
     val fx2jVersion = project.version.toString()
     doFirst {
@@ -48,6 +49,4 @@ tasks.test {
         systemProperty("fx2j.test.repository", repositoryPath.get())
         systemProperty("fx2j.version", fx2jVersion)
     }
-    // Each Maven build is a separate process, so running them all at once mostly causes contention
-    systemProperty("junit.jupiter.execution.parallel.enabled", false)
 }
