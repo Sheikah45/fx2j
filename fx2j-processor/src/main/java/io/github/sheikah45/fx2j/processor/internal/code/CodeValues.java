@@ -270,7 +270,7 @@ public final class CodeValues {
         return methodCall(type, method.getName(), args);
     }
 
-    public static StatementExpression.MethodCall methodCall(Type type, String methodName, Object... args) {
+    public static StatementExpression.MethodCall methodCall(Type type, String methodName, @Nullable Object... args) {
         return methodCall(type(type), methodName, args);
     }
 

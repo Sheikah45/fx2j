@@ -44,6 +44,10 @@ record CompilationClassLoader(URLClassLoader urlClassLoader, ClassLoader loader,
                                         .map(ModuleReference::descriptor)
                                         .map(ModuleDescriptor::name)
                                         .collect(Collectors.toSet());
+            if (modules.isEmpty()) {
+                return new CompilationClassLoader(urlClassLoader, urlClassLoader, false);
+            }
+
             Configuration cf = parent.resolveAndBind(finder, ModuleFinder.of(), modules);
             ClassLoader loader = boot.defineModulesWithOneLoader(cf, urlClassLoader)
                                      .findLoader(modules.stream().findFirst().orElseThrow());
