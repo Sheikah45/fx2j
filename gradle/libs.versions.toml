@@ -39,7 +39,7 @@ javafx-gradle-plugin = { module = "org.openjfx:javafx-plugin", version = "0.1.0"
 test-logger-gradle-plugin = { module = "com.adarshr:gradle-test-logger-plugin", version = "4.0.0" }
 
 [plugins]
-gradle-plugin-publish = { id = "com.gradle.plugin-publish", version = "1.2.1" }
+gradle-plugin-publish = { id = "com.gradle.plugin-publish", version = "2.2.1" }
 maven-plugin-development = { id = "org.gradlex.maven-plugin-development", version = "1.0.3" }
 
 # Convention plugins from the included build-logic build, which provides their version
