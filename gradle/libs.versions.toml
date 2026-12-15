@@ -1,6 +1,6 @@
 [versions]
 antlr = "4.13.2"
-errorprone = "2.53.0"
+errorprone = "2.54.0"
 #noinspection UnusedVersionCatalogEntry
 javafx = "21"
 junit = "6.1.3"
